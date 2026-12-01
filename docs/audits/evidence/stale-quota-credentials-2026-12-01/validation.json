@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-01",
+  "build": {
+    "kind": "local_unreleased_worktree",
+    "base_version": "3.10.1",
+    "base_head": "dd6ded06db4d0598c0d5ff5c22e405c8d51d99de",
+    "candidate_sha256": "25918f765b5644a059ef944833b2fb13efda7de34ac87468f07c1f0506925a13",
+    "published": false
+  },
+  "incident": {
+    "accounts_total": 140,
+    "exhausted_before_monthly_reset": 140,
+    "recovered_after_reset": 125,
+    "recovery_window_utc": "2026-12-01T00:00:29Z..2026-12-01T00:04:32Z",
+    "stale_exhausted_rows": 15,
+    "stale_rows_without_registration_metadata": 15,
+    "stale_rows_registration_expired": 15,
+    "working_rows_registration_expired": 0,
+    "registration_lifetime_days": 90,
+    "decoded_registration_times_match_stored_metadata_rows": 102,
+    "decoded_registration_times_max_delta_ms": 1000,
+    "last_success_before_registration_expiry_hours": {
+      "min": 2.4,
+      "max": 21.7
+    },
+    "consecutive_refresh_failures": {
+      "min": 1083,
+      "max": 1993
+    },
+    "persisted_failure_code": "invalid_request",
+    "upstream_refresh_response": {
+      "status": 400,
+      "x_amzn_errortype": "InvalidRequestException",
+      "error": "invalid_request",
+      "error_description": "Invalid request"
+    },
+    "control_same_expired_client_synthetic_refresh_token": {
+      "status": 400,
+      "error": "invalid_grant"
+    },
+    "cli_masked_refresh_failure_as_quota_exhausted": true,
+    "backup_2026_11_16_masked_failing_rows": 8,
+    "backup_2026_11_16_unmasked_row_relogged_same_day": 1,
+    "remediation": {
+      "relogged_rows": 15,
+      "rows_available_after_relogin": 15,
+      "rows_with_refresh_failures_after_relogin": 0,
+      "new_registration_lifetime_days": 90
+    },
+    "credentials_printed": false,
+    "production_state_mutated_by_diagnosis": false
+  },
+  "changes": {
+    "cli_refresh_failed_outranks_stale_quota_snapshot": true,
+    "cli_boundary_is_upstream_access_token_expiry": true,
+    "stateless_pool_of_only_stale_snapshots_returns_upstream_token_refresh_failed": true,
+    "stale_snapshots_that_need_relogin_return_no_healthy_accounts": true,
+    "verifiable_exhausted_row_keeps_quota_exhausted": true,
+    "request_earned_quota_rejection_keeps_quota_contract": true,
+    "replay_owner_stale_snapshot_returns_refresh_failed_or_reauthentication_required": true,
+    "retry_after_is_next_quota_probe": true,
+    "stale_rows_neither_produce_nor_veto_paid_overage_blocked": true,
+    "audit_quota_exhausted_accounts_excluded_counts_credential_blocked": true,
+    "manual_refresh_backoff_no_longer_postpones_recheck": true,
+    "manual_refresh_backoff_reports_retry_time_and_last_failure": true,
+    "invalid_request_still_not_permanent": true,
+    "native_responses_lane_unchanged": true
+  },
+  "packaged_probe": {
+    "harness": "scripts/probe-refresh-state.ts",
+    "synthetic_private_state_only": true,
+    "deny_by_default_loopback_proxy": true,
+    "candidate": {
+      "passed": true,
+      "http_checks": 12,
+      "http_checks_passed": 12,
+      "stale_quota_phase": {
+        "messages_status": 503,
+        "messages_type": "overloaded_error",
+        "responses_status": 503,
+        "responses_code": "upstream_token_refresh_failed",
+        "retry_after": true,
+        "upstream_calls": 0,
+        "cli_availability": "refresh-failed"
+      },
+      "real_oauth_requests": 0,
+      "blocked_external_requests": 0,
+      "temporary_state_removed": true
+    },
+    "baseline_3_10_1": {
+      "passed": false,
+      "stale_quota_phase": {
+        "messages_status": 429,
+        "responses_status": 402,
+        "upstream_calls": 0,
+        "cli_availability": "quota-exhausted"
+      },
+      "real_oauth_requests": 0
+    }
+  },
+  "validation": {
+    "pre_ci": true,
+    "tests_pass": 3730,
+    "tests_fail": 0,
+    "test_files": 257,
+    "line_coverage_percent": 96.11,
+    "coverage_floor_percent": 93,
+    "typecheck": true,
+    "lint_format_docs_syntax": true,
+    "security_and_cleanup": true,
+    "coverage_parity": true,
+    "new_regression_tests_fail_on_base_for_expected_reason": true,
+    "mutation_checks_caught": 6,
+    "mutation_checks_total": 6,
+    "independent_review_rounds": 2
+  }
+}

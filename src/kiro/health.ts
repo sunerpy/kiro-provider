@@ -215,6 +215,27 @@ export function isPermanentError(reason?: string): boolean {
 }
 
 /**
+ * Authentication, not quota, keeps this row out: its credentials are
+ * permanently dead (needs re-login), or refresh is failing while no unexpired
+ * access token remains. Usage can only be re-read with a valid access token,
+ * so such a row's stored quota is the last snapshot taken before the failure
+ * and is not evidence that its quota is still spent.
+ */
+export function isCredentialBlocked(
+  account: Pick<
+    ManagedAccount,
+    "authMethod" | "clientSecretExpiresAt" | "unhealthyReason" | "refreshFailureCount" | "expiresAt"
+  >,
+  now = Date.now(),
+): boolean {
+  return (
+    isPermanentError(account.unhealthyReason) ||
+    isClientRegistrationExpired(account, now) ||
+    ((account.refreshFailureCount ?? 0) > 0 && account.expiresAt <= now)
+  );
+}
+
+/**
  * Ensure a reason string classifies as refresh-token-dead when persisted via
  * markUnhealthy (which decides permanence from the reason string). If the raw
  * message already matches a dead keyword it is returned unchanged; otherwise a

@@ -22,11 +22,14 @@
   | `available`       | 健康、未限流、额度未耗尽。                                                            |
   | `rate-limited`    | `429`/退避窗口生效中，持续到 `RECHECK_AT`。                                           |
   | `refresh-failed`  | 认证刷新失败；查看 `AUTH_ERROR` 和 `AUTH_RETRY_AT`。到达重试时间不代表认证已经恢复。  |
-  | `quota-exhausted` | Kiro 报告额度已用完；到期探测确认新周期后自动回池。                                   |
-  | `overage-blocked` | 健康且额度未耗尽，但付费超额次数超过 `overage_threshold`，被 `stop_on_overage` 排除。 |
   | `unhealthy`       | 因临时原因被标记不健康（`HEALTH` 为 `unhealthy`）。                                   |
+  | `overage-blocked` | 健康且额度未耗尽，但付费超额次数超过 `overage_threshold`，被 `stop_on_overage` 排除。 |
+  | `quota-exhausted` | Kiro 报告额度已用完；到期探测确认新周期后自动回池。                                   |
   | `needs-relogin`   | refresh token 或 OIDC 客户端已永久失效；只有 `accounts relogin` 能恢复。              |
 
+  刷新失败且已没有未过期的 access token 时，该列显示为 `refresh-failed`，而不是
+  两种额度状态，因为此时 `USAGE` 是已无法重新读取的旧快照。路由不会选择这类账号；
+  如果所有被额度挡住的账号都属于这种情况，请求收到认证错误而不是额度错误。
   账号较多时，`--sort availability` 会按上表顺序排列（最不可用的排在最后），
   `--sort usage --order desc` 则把最接近额度上限的账号排到最前。
 
@@ -157,12 +160,51 @@ placeholder ...`。
   占位符行执行 `accounts relogin` 时会接受任意 Kiro 身份，请先确认这一行
   就是你想重新认证的账号。多个占位符行无法靠邮箱区分，请使用 `ID` 列。
 
+### 月度额度重置后用量仍显示旧额度
+
+- **查看：** `accounts list --details` 的 `AVAILABILITY` 为 `refresh-failed`，
+  `AUTH_ERROR` 为 `invalid_request`，`LAST_SYNC` 和 `LAST_REFRESH` 停在重置之前，
+  `TOKEN_EXPIRES` 已过去，`CLIENT_EXPIRES` 常为 `-`；审计事件 `quota_recheck_failed`
+  （`warn`，`error_name` 为 `KiroTokenRefreshError`，`error_code` 为
+  `invalid_request`）默认约每 15 分钟出现一次（取 `quota_recheck_interval_ms` 与
+  刷新退避中较长者，退避上限 15 分钟），而已经恢复的账号记录
+  `quota_exhausted_account_recovered`。`quota_exhausted_accounts_excluded` 仍会计入
+  这些账号，并在 `credential_blocked_count` 中单独计数。在 stateless 管线上
+  （Messages、Chat，以及走 stateless 的 Responses 请求），没有可验证的耗尽账号时，
+  请求收到 `503 upstream_token_refresh_failed`（`/v1/messages` 上是
+  `overloaded_error`），`Retry-After` 为最早的下一次额度探测时间；需要重新登录的
+  耗尽账号返回 `503 no_healthy_accounts`。owner 属于这类账号的绑定回放请求收到
+  `503 reasoning_replay_account_refresh_failed`，owner 需要重新登录时收到
+  `403 reasoning_replay_account_reauthentication_required`，与池中其他账号无关。
+  此前的版本对这些情况都返回额度错误（`402 quota_exhausted`、
+  `402 reasoning_replay_account_quota_exhausted`）。native Responses 通道在这里
+  从不返回 402，同样的账号池会得到 `503 no_healthy_accounts` 或
+  `response_account_unavailable`。
+- **原因：** 读取用量需要有效的 access token。底层授权失效后每次刷新都失败，
+  Provider 看不到新的额度周期，`USAGE` 停留在第一次失败前的快照。2026-12-01
+  发现的问题来自 IAM Identity Center 旧账号行：授权在首次登录 90 天后失效，比
+  额度重置早了数周；新登录记录在 `CLIENT_EXPIRES` 中的有效期也是 90 天。现有证据
+  分不清是客户端注册到期还是扩展会话结束。IAM Identity Center 的 OIDC 令牌端点
+  （`oidc.<region>.amazonaws.com`）对每次刷新都返回通用的
+  `400 InvalidRequestException`（`invalid_request`，"Invalid request"）。这些行早于
+  注册元数据持久化，Provider 无法证明其已过期，只会继续重试，不会报告
+  `needs-relogin`。此前的版本先判定 `quota-exhausted`，再判定 `refresh-failed`，
+  这类账号会显示为 `healthy quota-exhausted` 且用量停在上限，看起来像额度没有重置。
+- **处置：** 对每个这样的账号执行 `kiro-provider accounts relogin <id|email>`，
+  内部账号 ID 保持不变，不要等下一次重置。`LAST_REFRESH` 已是数天前（或为 `-`）
+  且每次复查都以 `invalid_request` 失败时，授权已不可用。新登录会记录
+  `CLIENT_EXPIRES`；过了这个时间，该行直接报告 `needs-relogin`，不再尝试刷新。
+  授权如果更早结束（例如扩展会话上限更短），仍会如上所述显示 `refresh-failed`。
+  `CLIENT_EXPIRES` 为 `-` 的 IAM Identity Center 行（`AUTH` 为 `idc`）没有记录登录
+  或到期时间，应主动尽早重新登录（本次观察到的有效期是 90 天）。
+
 ### `quota-exhausted` 与 `overage-blocked`；`402 quota_exhausted` 与 `402 paid_overage_blocked`
 
 - **查看：** `accounts list --details` 的 `AVAILABILITY`、`USAGE`、`OVERAGE`
   列；审计事件 `quota_exhausted_account_persisted`（`warn`，
   `account_hash`、`recheck_after`）、`quota_exhausted_accounts_excluded`
-  （`info`，`account_count`）、`quota_exhausted_account_recovered`（`info`）；
+  （`info`，`account_count`、`credential_blocked_count`）、
+  `quota_exhausted_account_recovered`（`info`）；
   HTTP `402`，`error.code` 为 `quota_exhausted` 或 `paid_overage_blocked`
   （`/v1/messages` 上是 `429 rate_limit_error`，错误码在 message 中）。
 - **原因：**
@@ -172,7 +214,10 @@ placeholder ...`。
   - `overage-blocked`：账号仍有额度或处于付费超额，但 `stop_on_overage`
     （默认 `true`）会排除超额次数超过 `overage_threshold`（默认 `0`）的
     账号。这是选择门禁，不是健康信号；下一次用量同步会重新评估。
-  - `402 quota_exhausted`：所有本可用的账号都已耗尽。
+  - `402 quota_exhausted`：所有本可用的账号都已耗尽，且至少有一个耗尽账号仍能验证
+    额度。凭证已无法重新读取用量的耗尽账号（刷新失败且 access token 已过期，或需要
+    重新登录）不计入；只剩这类账号时，返回
+    [月度额度重置后用量仍显示旧额度](#月度额度重置后用量仍显示旧额度)中说明的认证错误。
   - `402 paid_overage_blocked`：所有本可用的账号都只因超额门禁被排除。
 - **处置：** 额度耗尽时等待重置（`Retry-After` 头与
   `rate_limit_wait_for_reset` 给出等待时长）或增加账号。超额阻塞时需要
@@ -193,12 +238,16 @@ placeholder ...`。
   `quota-exhausted` 或 `overage-blocked`，或者剩余账号无法使用该模型
   （`account_model_unavailable`）。若最早的限流重置时间落在请求期限内，
   流水线会等待而不是直接失败。`upstream_token_refresh_failed` 表示本次请求中
-  每个候选账号的 access token 刷新都失败了；同时影响所有账号的网络或代理
-  故障正好会产生这种结果。
+  每个候选账号的 access token 刷新都失败了，或仍处于此前失败的退避期；同时影响
+  所有账号的网络或代理故障正好会产生这种结果。只剩刷新失败的旧额度快照被额度挡住
+  时，也返回这个错误。
 - **处置：** 先看可用性列。`needs-relogin` → `accounts relogin`；
-  `rate-limited` → 等到 `RECHECK_AT`；`overage-blocked` → 见上一条。对于
-  `upstream_token_refresh_failed`，检查 `proxy_url` 与出网连通性，然后执行
-  `kiro-provider accounts refresh --all` 确认令牌端点重新可达。`GET /ready`
+  `rate-limited` → 等到 `RECHECK_AT`；`overage-blocked` → 见上一条；`refresh-failed`
+  且 `AUTH_ERROR` 为 `invalid_request`、`LAST_REFRESH` 已是数天前（或为 `-`）→
+  `accounts relogin`，见[月度额度重置后用量仍显示旧额度](#月度额度重置后用量仍显示旧额度)。
+  其他原因的 `upstream_token_refresh_failed`，检查 `proxy_url` 与出网连通性，然后
+  执行 `kiro-provider accounts refresh --all` 确认令牌端点重新可达。仍处于刷新退避期
+  的账号只会报告 `REFRESH_BACKOFF until <时间>`，过了该时间再检查。`GET /ready`
   返回 `no_active_accounts` 是同一状况在就绪探针上的表现。
 
 ## 流式请求
@@ -464,7 +513,10 @@ owner-bound signed reasoning 无法继续时，Provider 保留原因且不切账
 401/invalid bearer 后的强制刷新若发现凭证永久失效，返回重新登录 403；若是网络/
 临时刷新失败，返回 refresh 503，不再降级成通用
 `reasoning_replay_account_unavailable`。前者重新登录，后者检查代理/出网并在不更换
-replay token 和账号的前提下重试。
+replay token 和账号的前提下重试。owner 的耗尽快照如果位于失效凭证之后（刷新失败且
+access token 已过期，或需要重新登录），返回上述 refresh 503 或重新登录 403，而不是
+额度 402。owner 显示 `refresh-failed`、`AUTH_ERROR` 为 `invalid_request` 且
+`LAST_REFRESH` 很旧时，refresh 503 同样需要重新登录。
 
 ## 进程与配置
 
@@ -609,7 +661,8 @@ single-string-object-v1`。每次识别都会写入 info 事件
 https://oidc.us-east-1.amazonaws.com/`）；在配置文件或
   `KIRO_PROVIDER_PROXY_URL` 中设置 `proxy_url`（`serve --proxy` 优先级高于
   两者）；重启服务。`kiro-provider accounts refresh --all` 是最快的端到端
-  检查，因为它通过同一套代理解析同时访问令牌端点和用量端点。
+  检查，因为它通过同一套代理解析访问令牌端点（对需要续期的令牌）和用量端点；
+  处于刷新退避期的账号只报告 `REFRESH_BACKOFF`，不会发出请求。
 
 ## 请求形态诊断（`request_shape`，`debug`）
 

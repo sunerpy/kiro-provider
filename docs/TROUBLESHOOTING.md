@@ -25,11 +25,16 @@ in-stream error codes are specified in
   | `available`       | Healthy, not rate-limited, quota not exhausted.                                                                         |
   | `rate-limited`    | A `429`/backoff window is active until `RECHECK_AT`.                                                                    |
   | `refresh-failed`  | Authentication refresh failed; inspect `AUTH_ERROR` and `AUTH_RETRY_AT`. An elapsed retry time does not prove recovery. |
-  | `quota-exhausted` | Kiro reported the quota as used up; a due probe re-admits it.                                                           |
-  | `overage-blocked` | Healthy and within quota, but `stop_on_overage` excludes it because its paid overage count exceeds `overage_threshold`. |
   | `unhealthy`       | Marked unhealthy for a transient reason (`HEALTH` is `unhealthy`).                                                      |
+  | `overage-blocked` | Healthy and within quota, but `stop_on_overage` excludes it because its paid overage count exceeds `overage_threshold`. |
+  | `quota-exhausted` | Kiro reported the quota as used up; a due probe re-admits it.                                                           |
   | `needs-relogin`   | The refresh token or OIDC client is permanently dead; only `accounts relogin` recovers it.                              |
 
+  Once a refresh failure leaves no unexpired access token, the column reports
+  `refresh-failed` instead of either quota state, because `USAGE` is then a
+  snapshot that can no longer be re-read. Routing never selects such a row;
+  when every quota-blocked row is like this, requests get the authentication
+  error instead of a quota error.
   With many accounts, `--sort availability` puts the rows in that same order,
   worst last, and `--sort usage --order desc` brings the accounts closest to
   their quota to the top.
@@ -186,12 +191,63 @@ placeholder ...`.
   verify the row is the account you meant before re-authenticating. Two
   placeholder rows cannot be told apart by email; use the `ID` column.
 
+### Usage still shows the old quota after the monthly reset
+
+- **Look at:** `accounts list --details` → `AVAILABILITY` `refresh-failed`,
+  `AUTH_ERROR` `invalid_request`, `LAST_SYNC` and `LAST_REFRESH` from before
+  the reset, `TOKEN_EXPIRES` in the past, and often `CLIENT_EXPIRES` `-`;
+  audit `quota_recheck_failed` (`warn`, `error_name` `KiroTokenRefreshError`,
+  `error_code` `invalid_request`) about every 15 minutes by default (the
+  longer of `quota_recheck_interval_ms` and the refresh backoff, which caps at
+  15 minutes), while the rows that did recover log
+  `quota_exhausted_account_recovered`. `quota_exhausted_accounts_excluded`
+  still counts these rows and reports them as `credential_blocked_count`.
+  On the stateless pipeline (Messages, Chat, and Responses requests routed
+  there), when no verifiable exhausted row remains, requests get
+  `503 upstream_token_refresh_failed` (`overloaded_error` on `/v1/messages`)
+  with `Retry-After` at the earliest next quota probe, and exhausted rows that
+  need re-login give `503 no_healthy_accounts`. A replay-bound request whose
+  owner is such a row gets `503 reasoning_replay_account_refresh_failed`, or
+  `403 reasoning_replay_account_reauthentication_required` for an owner that
+  needs re-login, regardless of the rest of the pool. Builds before this note
+  answered all of these with a quota error (`402 quota_exhausted`,
+  `402 reasoning_replay_account_quota_exhausted`). The native Responses lane
+  never returned 402 here; it answers the same pool with
+  `503 no_healthy_accounts` or `response_account_unavailable`.
+- **Cause:** Reading usage needs a valid access token. When the underlying
+  authorization has lapsed, every refresh fails, so the provider never sees
+  the new quota window and `USAGE` keeps the snapshot taken before the first
+  failure. The 2026-12-01 report traced to legacy IAM Identity Center rows
+  whose authorization had lapsed 90 days after their original login, weeks
+  before the reset; 90 days is also the lifetime new logins record in
+  `CLIENT_EXPIRES`. The evidence does not tell a client-registration expiry
+  from the end of an extended session. The IAM Identity Center OIDC token
+  endpoint (`oidc.<region>.amazonaws.com`) answered each refresh with the
+  generic `400 InvalidRequestException` (`invalid_request`, "Invalid
+  request"). Those rows predate persisted registration metadata, so the
+  provider cannot prove the expiry and keeps retrying instead of reporting
+  `needs-relogin`. Builds before this note checked `quota-exhausted` before
+  `refresh-failed`, so such a row read `healthy quota-exhausted` at its limit
+  and looked like a quota that never reset.
+- **Remedy:** `kiro-provider accounts relogin <id|email>` for each such row;
+  it keeps the internal account ID. Do not wait for another reset. When
+  `LAST_REFRESH` is days old (or `-`) and every recheck fails with
+  `invalid_request`, the authorization is no longer usable. A new login
+  records `CLIENT_EXPIRES`; once that time passes the row is reported as
+  `needs-relogin` without further refresh attempts. An authorization that
+  ends earlier, for example under a shorter extended-session limit, still
+  shows `refresh-failed` as described above. IAM Identity Center rows
+  (`AUTH` `idc`) whose `CLIENT_EXPIRES` is `-` have no recorded login or
+  expiry time; re-login them proactively (90 days was the lifetime observed
+  here).
+
 ### `quota-exhausted` vs `overage-blocked`, and `402 quota_exhausted` vs `402 paid_overage_blocked`
 
 - **Look at:** `accounts list --details` → `AVAILABILITY`, `USAGE`, and
   `OVERAGE` columns; audit `quota_exhausted_account_persisted` (`warn`,
   `account_hash`, `recheck_after`), `quota_exhausted_accounts_excluded`
-  (`info`, `account_count`), and `quota_exhausted_account_recovered`
+  (`info`, `account_count`, `credential_blocked_count`), and
+  `quota_exhausted_account_recovered`
   (`info`); HTTP `402` with `error.code` `quota_exhausted` or
   `paid_overage_blocked` (on `/v1/messages`: `429 rate_limit_error` with the
   code in the message).
@@ -205,7 +261,12 @@ placeholder ...`.
     `stop_on_overage` (default `true`) excludes any account whose overage
     count exceeds `overage_threshold` (default `0`). This is a selection gate,
     not a health signal; the next usage sync re-evaluates it.
-  - `402 quota_exhausted`: every otherwise eligible account is exhausted.
+  - `402 quota_exhausted`: every otherwise eligible account is exhausted, and
+    at least one exhausted row can still verify its quota. Exhausted rows
+    whose credentials cannot re-read their usage (refresh failing with an
+    expired access token, or needs-relogin) do not count; when only such rows
+    are left, the answer is the authentication error described in
+    [Usage still shows the old quota after the monthly reset](#usage-still-shows-the-old-quota-after-the-monthly-reset).
   - `402 paid_overage_blocked`: every otherwise eligible account is blocked
     only by the overage gate.
 - **Remedy:** For quota exhaustion, wait for the reset (the `Retry-After`
@@ -228,14 +289,21 @@ placeholder ...`.
   remaining ones (`account_model_unavailable`). When the earliest
   rate-limit reset fits inside the request deadline the pipeline waits for it
   instead of failing. `upstream_token_refresh_failed` means every candidate
-  failed its access-token refresh during this request; a network or proxy
-  outage that affects all accounts at once produces exactly this.
+  failed its access-token refresh during this request or is still inside the
+  backoff of an earlier failure; a network or proxy outage that affects all
+  accounts at once produces exactly this. It also answers a pool whose only
+  quota-blocked rows are stale snapshots behind a failing refresh.
 - **Remedy:** Read the availability column first. `needs-relogin` →
   `accounts relogin`; `rate-limited` → wait for `RECHECK_AT`;
-  `overage-blocked` → see the previous entry. For
-  `upstream_token_refresh_failed`, check `proxy_url` and outbound
-  connectivity, then `kiro-provider accounts refresh --all` to confirm the
-  token endpoint is reachable again. `GET /ready` returning
+  `overage-blocked` → see the previous entry; `refresh-failed` with
+  `AUTH_ERROR` `invalid_request` and a `LAST_REFRESH` days old (or `-`) →
+  `accounts relogin`, as in
+  [Usage still shows the old quota after the monthly reset](#usage-still-shows-the-old-quota-after-the-monthly-reset).
+  For other `upstream_token_refresh_failed` causes, check `proxy_url` and
+  outbound connectivity, then `kiro-provider accounts refresh --all` to
+  confirm the token endpoint is reachable again. A row still inside its
+  refresh backoff only reports `REFRESH_BACKOFF until <time>`; run the check
+  again after that time. `GET /ready` returning
   `no_active_accounts` is the same condition seen from the readiness probe.
 
 ## Streams
@@ -560,8 +628,13 @@ without switching accounts: `reasoning_replay_account_quota_exhausted` (402),
 unavailable/unhealthy 503. A failed forced refresh after upstream 401/invalid
 bearer returns the re-authentication code for dead credentials and the refresh
 code for transport/temporary refresh failures; it no longer degrades to generic
-`reasoning_replay_account_unavailable`. Re-login for the 403. For refresh 503,
-check proxy/egress and retry without changing the replay token or account.
+`reasoning_replay_account_unavailable`. An owner whose exhausted snapshot sits
+behind broken credentials (refresh failing with an expired access token, or
+needs-relogin) returns that refresh 503 or re-authentication 403 instead of the
+quota 402. Re-login for the 403, and for a refresh 503 whose owner shows
+`refresh-failed` with `AUTH_ERROR` `invalid_request` and an old `LAST_REFRESH`.
+For other refresh 503s, check proxy/egress and retry without changing the
+replay token or account.
 
 ## Process and configuration
 
@@ -731,8 +804,10 @@ upstream_token_refresh_failed` or `503 no_healthy_accounts`.
 "$PROXY" https://oidc.us-east-1.amazonaws.com/`); set `proxy_url` in the
   config file or `KIRO_PROVIDER_PROXY_URL` (the `serve --proxy` flag wins over
   both); restart the service. `kiro-provider accounts refresh --all` is the
-  quickest end-to-end check because it exercises the token endpoint and the
-  usage endpoint through the same proxy resolution.
+  quickest end-to-end check because it exercises the token endpoint (for
+  tokens due for renewal) and the usage endpoint through the same proxy
+  resolution; rows inside a refresh backoff report `REFRESH_BACKOFF` without a
+  network call.
 
 ## Request-shape diagnostics (`request_shape`, `debug`)
 

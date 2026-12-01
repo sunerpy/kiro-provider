@@ -44,6 +44,12 @@ No. kiro-provider is meant for Kiro accounts you control, and it does not get ar
 Kiro reported its quota as used up, or it is in paid overage and `stop_on_overage` keeps it out. The account comes back
 by itself when its quota resets. [Accounts](../guide/accounts.md#see-your-accounts)
 
+## Why does an account still show its old usage after the quota reset?
+
+Its sign-in stopped renewing, so kiro-provider cannot read the new usage and shows the last value it read. The account
+shows `refresh-failed`. If `accounts list --details` shows `AUTH_ERROR` `invalid_request` and a `LAST_REFRESH` that is
+days old or `-`, sign in again with `kiro-provider accounts relogin <id or email>`. [Troubleshooting](../../TROUBLESHOOTING.md#usage-still-shows-the-old-quota-after-the-monthly-reset)
+
 ## Does it keep my prompts?
 
 It keeps what the APIs store by default. A Responses request without `store: false` is stored locally for 30 days so the

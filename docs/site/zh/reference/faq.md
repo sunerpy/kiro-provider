@@ -34,6 +34,10 @@ npm 包使用 Bun 的 API，只能在 Bun 上运行：`bun add -g @sunerpy/kiro-
 
 前者表示 Kiro 报告其额度已用完，后者表示它已进入付费超额而 `stop_on_overage` 不允许使用。额度重置后账号会自动恢复。[账号](../guide/accounts.md#查看账号)
 
+## 为什么额度重置后账号还显示旧用量？
+
+它的登录无法再续期，kiro-provider 读不到新的用量，只能显示最后一次读到的值，账号状态为 `refresh-failed`。如果 `accounts list --details` 显示 `AUTH_ERROR` 为 `invalid_request`，且 `LAST_REFRESH` 已是数天前或为 `-`，执行 `kiro-provider accounts relogin <ID 或邮箱>` 重新登录。[排障手册](../../../readme/TROUBLESHOOTING.zh-CN.md#月度额度重置后用量仍显示旧额度)
+
 ## 它会保存我的提示词吗？
 
 只保存两种接口默认保存的内容。不带 `store: false` 的 Responses 请求会在本地保存 30 天，供客户端取回和继续对话；对话还会保存加密的推理内容，供下一轮使用。这些都在你机器上的 `accounts.db` 中，日志从不包含提示词。[数据与网络](../privacy.md)

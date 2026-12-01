@@ -44,6 +44,8 @@ import { boundedCleanup, runCleanupSteps } from "./stream-cleanup.js";
 import { KiroTokenRefreshError } from "../kiro/errors.js";
 import {
   isAccessTokenError,
+  isClientRegistrationExpired,
+  isCredentialBlocked,
   isPermanentError,
   isQuotaExhausted,
   isRefreshTokenDead,
@@ -583,6 +585,30 @@ function replayLockedSelectionResult(
   }
   const now = Date.now();
   const remainingMs = options.config.request_timeout_ms - (now - state.startedAt);
+  if (isQuotaExhausted(bound, overagePolicy(options)) && isCredentialBlocked(bound, now)) {
+    // The exhausted snapshot predates broken credentials and cannot be
+    // re-read, so report the authentication failure the owner actually has.
+    if (isPermanentError(bound.unhealthyReason) || isClientRegistrationExpired(bound, now)) {
+      return {
+        kind: "result",
+        result: replayAccountError(
+          403,
+          "The account bound to signed reasoning replay requires re-authentication",
+          "reasoning_replay_account_reauthentication_required",
+        ),
+      };
+    }
+    const probeAt = nextQuotaProbeAt(bound);
+    return {
+      kind: "result",
+      result: replayAccountError(
+        503,
+        "Token refresh failed for the account bound to signed reasoning replay",
+        "reasoning_replay_account_refresh_failed",
+        probeAt > now ? probeAt - now : undefined,
+      ),
+    };
+  }
   if (isQuotaExhausted(bound, overagePolicy(options))) {
     const retryAfterMs =
       bound.rateLimitResetTime > now ? bound.rateLimitResetTime - now : undefined;
@@ -1791,8 +1817,13 @@ function selectAttemptAccount(
       !state.requestExcludedAccountIds.has(account.id),
   );
   const policy = overagePolicy(options);
+  const selectionNow = Date.now();
   const quotaExhaustedAccounts = requestCandidates.filter((account) =>
     isQuotaExhausted(account, policy),
+  );
+  // Exhausted snapshots that broken credentials can no longer re-read.
+  const credentialBlockedQuotaAccounts = quotaExhaustedAccounts.filter((account) =>
+    isCredentialBlocked(account, selectionNow),
   );
   const newlyReportedQuotaAccounts = quotaExhaustedAccounts.filter(
     (account) => !state.reportedQuotaExhaustedAccountIds.has(account.id),
@@ -1803,6 +1834,9 @@ function selectAttemptAccount(
   if (newlyReportedQuotaAccounts.length > 0) {
     auditLog("info", "quota_exhausted_accounts_excluded", {
       account_count: newlyReportedQuotaAccounts.length,
+      credential_blocked_count: newlyReportedQuotaAccounts.filter((account) =>
+        isCredentialBlocked(account, selectionNow),
+      ).length,
     });
   }
   const candidateAccountIds = requestCandidates
@@ -1842,7 +1876,6 @@ function selectAttemptAccount(
   // once; that attempt is restricted to the origin the same way an owner lock
   // is, so it can never turn into a migration onto a third account.
   const fallbackAccountId = state.migrationFallback?.accountId;
-  const selectionNow = Date.now();
   const selectable = accounts.filter(
     (account) =>
       eligibleAccountIds.has(account.id) &&
@@ -1950,6 +1983,30 @@ function selectAttemptAccount(
   }
   if (
     candidateAccountIds.length === 0 &&
+    state.lastQuotaFailure === undefined &&
+    quotaExhaustedAccounts.length > 0 &&
+    credentialBlockedQuotaAccounts.length === quotaExhaustedAccounts.length
+  ) {
+    // No row holds quota evidence its credentials can still re-read: report
+    // the authentication failure, never a quota that may already have reset.
+    const refreshFailing = credentialBlockedQuotaAccounts.filter(
+      (account) =>
+        !isPermanentError(account.unhealthyReason) &&
+        !isClientRegistrationExpired(account, selectionNow),
+    );
+    const probeAt = refreshFailing.map(nextQuotaProbeAt).filter((probe) => probe > selectionNow);
+    return {
+      kind: "result",
+      result:
+        refreshFailing.length > 0
+          ? refreshFailureResponse(
+              probeAt.length > 0 ? Math.min(...probeAt) - selectionNow : undefined,
+            )
+          : noHealthyAccountsResult(),
+    };
+  }
+  if (
+    candidateAccountIds.length === 0 &&
     (quotaExhaustedAccounts.length > 0 || state.lastQuotaFailure)
   ) {
     return { kind: "result", result: quotaFailureResult(state.lastQuotaFailure) };
@@ -1998,17 +2055,27 @@ function selectAttemptAccount(
     });
     return { kind: "wait", waitMs };
   }
+  return { kind: "result", result: noHealthyAccountsResult() };
+}
+
+/**
+ * When an exhausted row can next be probed. Its token is only renewed by the
+ * quota recheck, which waits for both its auth backoff and its scheduled
+ * recheck; an earlier retry would meet the same state.
+ */
+function nextQuotaProbeAt(account: ManagedAccount): number {
+  return Math.max(account.refreshRetryAt ?? 0, account.rateLimitResetTime);
+}
+
+function noHealthyAccountsResult(): CompletionResult {
   return {
-    kind: "result",
-    result: {
-      kind: "response",
-      response: openAiError(
-        503,
-        "All accounts are unhealthy or rate-limited",
-        "service_unavailable",
-        "no_healthy_accounts",
-      ),
-    },
+    kind: "response",
+    response: openAiError(
+      503,
+      "All accounts are unhealthy or rate-limited",
+      "service_unavailable",
+      "no_healthy_accounts",
+    ),
   };
 }
 

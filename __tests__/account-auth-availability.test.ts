@@ -87,6 +87,58 @@ describe("credential refresh availability projections", () => {
     }
   });
 
+  test("a failing refresh without an unexpired token outranks a stale quota snapshot", () => {
+    const failure = { refreshFailureCount: 3, refreshFailureCode: "invalid_request" as const };
+    const lapsed = { ...failure, expiresAt: NOW - 1 };
+    expect(accountAvailability(account({ ...lapsed, usedCount: 100 }), undefined, NOW)).toBe(
+      "refresh-failed",
+    );
+    expect(accountAvailability(account({ ...lapsed, overageCount: 5 }), undefined, NOW)).toBe(
+      "refresh-failed",
+    );
+    // The boundary is the upstream expiry itself, because `accounts list` does
+    // not load the configured refresh buffer. Inside that early-refresh window
+    // (at most token_expiry_buffer_ms) a failing row keeps its quota label;
+    // that bounded residue is accepted and corrects itself at expiry.
+    expect(
+      accountAvailability(account({ ...failure, expiresAt: NOW, usedCount: 100 }), undefined, NOW),
+    ).toBe("refresh-failed");
+    expect(
+      accountAvailability(
+        account({ ...failure, expiresAt: NOW + 1, usedCount: 100 }),
+        undefined,
+        NOW,
+      ),
+    ).toBe("quota-exhausted");
+    // With an unexpired token the #141 order holds for the overage gate too.
+    expect(accountAvailability(account({ ...failure, overageCount: 5 }), undefined, NOW)).toBe(
+      "overage-blocked",
+    );
+    // Without a refresh failure an expired token is routine for an exhausted row.
+    expect(
+      accountAvailability(account({ expiresAt: NOW - 1, usedCount: 100 }), undefined, NOW),
+    ).toBe("quota-exhausted");
+    // Known permanent states still win.
+    expect(
+      accountAvailability(
+        account({ ...lapsed, usedCount: 100, clientSecretExpiresAt: NOW }),
+        undefined,
+        NOW,
+      ),
+    ).toBe("needs-relogin");
+    expect(
+      sortAccounts(
+        [
+          account({ id: "stale", ...lapsed, usedCount: 100 }),
+          account({ id: "spent", usedCount: 100 }),
+        ],
+        { field: "availability", order: "asc" },
+        undefined,
+        NOW,
+      ).map((row) => row.id),
+    ).toEqual(["stale", "spent"]);
+  });
+
   test("preserves quota and permanent failure semantics and ranks unverified authentication", () => {
     const failure = { refreshFailureCount: 1, refreshFailureCode: "invalid_request" as const };
     expect(accountAvailability(account({ ...failure, usedCount: 100 }), undefined, NOW)).toBe(

@@ -181,6 +181,20 @@ function quotaStatus(
   return isQuotaExhausted(counts, policy) ? "exhausted" : "available";
 }
 
+/**
+ * A backed-off probe reports when the next attempt is allowed and the failure
+ * that caused the backoff (approved enum and count only), instead of hiding it
+ * behind the generic backoff reason.
+ */
+function backoffDetail(reason: string, account: ManagedAccount, retryAt: number): string {
+  const until = Number.isFinite(retryAt) ? ` until ${new Date(retryAt).toISOString()}` : "";
+  const last =
+    account.refreshFailureCode !== undefined
+      ? ` (last failure: ${account.refreshFailureCode}, ${account.refreshFailureCount ?? 0} consecutive)`
+      : "";
+  return `${reason}${until}${last}`;
+}
+
 function abortStatus(signal: AbortSignal): "timeout" | "aborted" {
   return signal.reason instanceof DOMException && signal.reason.name === "TimeoutError"
     ? "timeout"
@@ -548,13 +562,29 @@ export class QuotaRechecker implements PipelineQuotaRechecker {
         },
       };
     } catch (error) {
-      const nextRecheckAt = this.now() + this.options.intervalMs;
       const reason = errorReason(error);
+      // A probe that met the persisted authentication backoff made no network
+      // call. That backoff already gates the next probe, so it must not push
+      // the quota recheck further out, and the caller learns the real failure.
+      const backoffRetryAt =
+        error instanceof KiroTokenRefreshError && error.code === "REFRESH_BACKOFF"
+          ? (error.retryAt ?? this.now())
+          : undefined;
+      // An exhausted row is next probed once both its backoff and its
+      // scheduled recheck have passed.
+      const nextRecheckAt =
+        backoffRetryAt === undefined
+          ? this.now() + this.options.intervalMs
+          : isQuotaExhausted(account, this.overagePolicy)
+            ? Math.max(backoffRetryAt, account.rateLimitResetTime)
+            : backoffRetryAt;
       if (error instanceof KiroTokenRefreshError || isRefreshTokenDead(reason)) {
         recordRefreshFailure(this.options.accountManager, account, error);
       }
       if (isRefreshTokenDead(reason)) {
         this.usageRetryAfter.delete(account.id);
+      } else if (backoffRetryAt !== undefined) {
+        // Nothing to reschedule: see above.
       } else if (isQuotaExhausted(account, this.overagePolicy)) {
         try {
           this.options.accountManager.scheduleQuotaRecheck(account, nextRecheckAt);
@@ -591,7 +621,8 @@ export class QuotaRechecker implements PipelineQuotaRechecker {
                 : tokenStatus,
           usageStatus: interrupted ?? (phase === "token" ? "skipped" : "failed"),
           quotaStatus: quotaStatus(account, this.overagePolicy),
-          error: reason,
+          error:
+            backoffRetryAt === undefined ? reason : backoffDetail(reason, account, backoffRetryAt),
         },
       };
     }
