@@ -58,20 +58,21 @@ kiro-provider accounts list --details
 kiro-provider accounts list --json
 ```
 
-默认表格每个账号一行，显示邮箱、区域、健康状态、可用状态和用量。`--details` 还会显示内部 ID、登录方式、超额次数、上次同步用量的时间、令牌过期时间，以及暂停中的账号下次复查的时间；`--json` 以 JSON 输出同样的字段，便于脚本处理。任何输出模式都不会显示令牌或客户端密钥。
+默认表格每个账号一行，显示邮箱、区域、健康状态、可用状态和用量。`--details` 还会显示内部 ID、登录方式、超额次数、上次同步用量的时间、令牌过期时间、暂停中的账号下次复查的时间、最近一次登录续期错误（`AUTH_ERROR`）、已知的登录到期时间（`CLIENT_EXPIRES`）以及上次成功续期的时间（`LAST_REFRESH`）；`--json` 以 JSON 输出同样的字段，便于脚本处理。任何输出模式都不会显示令牌或客户端密钥。
 
 用 `--sort` 排序，用 `--order desc` 反转顺序，例如 `--sort usage --order desc`。可用的字段有 `email`（默认）、`id`、`auth`、`region`、`health`、`availability`、`usage`、`overage`、`last-sync`、`last-used`、`token-expires` 和 `generation`。
 
 可用状态一列说明账号是否在接收请求：
 
-| 可用状态          | 含义                                                            | 处理方式                                                                                  |
-| ----------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `available`       | 正在接收请求。                                                  | 无需处理。                                                                                |
-| `rate-limited`    | Kiro 要求它等待。`--details` 中的 `RECHECK_AT` 是等待截止时间。 | 等待。                                                                                    |
-| `quota-exhausted` | Kiro 报告其额度已用完。用量查询确认进入新的额度周期后会恢复。   | 等待重置，或添加账号。                                                                    |
-| `overage-blocked` | 已进入付费超额，而 `stop_on_overage` 不允许使用这类账号。       | 决定是否允许超额，见下文。                                                                |
-| `needs-relogin`   | Kiro 拒绝了它的刷新令牌。                                       | `kiro-provider accounts relogin <ID 或邮箱>`。                                            |
-| `unhealthy`       | 其他故障使它退出了轮换。                                        | 查看日志；[排障手册](../../../readme/TROUBLESHOOTING.zh-CN.md#账号与额度)列出了相关信号。 |
+| 可用状态          | 含义                                                            | 处理方式                                                                                           |
+| ----------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `available`       | 正在接收请求。                                                  | 无需处理。                                                                                         |
+| `rate-limited`    | Kiro 要求它等待。`--details` 中的 `RECHECK_AT` 是等待截止时间。 | 等待。                                                                                             |
+| `refresh-failed`  | 登录续期失败，读不到用量；显示的是最后一次读到的用量。          | `AUTH_ERROR` 为 `invalid_request` 且 `LAST_REFRESH` 已是数天前或为 `-` 时执行 `accounts relogin`。 |
+| `quota-exhausted` | Kiro 报告其额度已用完。用量查询确认进入新的额度周期后会恢复。   | 等待重置，或添加账号。                                                                             |
+| `overage-blocked` | 已进入付费超额，而 `stop_on_overage` 不允许使用这类账号。       | 决定是否允许超额，见下文。                                                                         |
+| `needs-relogin`   | Kiro 拒绝了它的刷新令牌。                                       | `kiro-provider accounts relogin <ID 或邮箱>`。                                                     |
+| `unhealthy`       | 其他故障使它退出了轮换。                                        | 查看日志；[排障手册](../../../readme/TROUBLESHOOTING.zh-CN.md#账号与额度)列出了相关信号。          |
 
 ## kiro-provider 自动做的事
 
@@ -91,7 +92,7 @@ kiro-provider accounts refresh --all
 kiro-provider accounts refresh you@example.com --json
 ```
 
-`refresh` 立即向 Kiro 查询每个账号当前的用量，只在令牌接近过期时才续期。只要有一个账号失败，命令就以非零状态退出，并逐个报告结果，因此 `--json` 适合用于监控。
+`refresh` 立即向 Kiro 查询每个账号当前的用量，只在令牌接近过期时才续期。仍处于此前续期失败退避期的账号会被跳过，并报告 `REFRESH_BACKOFF`、重试时间和最近的错误。只要有一个账号失败，命令就以非零状态退出，并逐个报告结果，因此 `--json` 适合用于监控。
 
 ```sh
 kiro-provider accounts relogin you@example.com

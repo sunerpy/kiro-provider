@@ -75,8 +75,9 @@ kiro-provider accounts list --json
 ```
 
 The default table has one row per account with its email, region, health, availability and usage. `--details` adds
-the internal ID, sign-in method, overage count, last usage sync, token expiry and the time a waiting account is
-checked again; `--json` gives the same fields for scripts. No output mode prints a token or a client secret.
+the internal ID, sign-in method, overage count, last usage sync, token expiry, the time a waiting account is checked
+again, the last sign-in renewal error (`AUTH_ERROR`), the sign-in expiry when known (`CLIENT_EXPIRES`) and the last
+successful renewal (`LAST_REFRESH`); `--json` gives the same fields for scripts. No output mode prints a token or a client secret.
 
 Sort with `--sort` and flip the order with `--order desc`, for example `--sort usage --order desc`. The fields are
 `email` (the default), `id`, `auth`, `region`, `health`, `availability`, `usage`, `overage`, `last-sync`, `last-used`,
@@ -88,6 +89,7 @@ The availability column says whether an account takes requests:
 | ----------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `available`       | Takes requests.                                                                                | Nothing.                                                                                        |
 | `rate-limited`    | Kiro asked it to wait. `RECHECK_AT` in `--details` says until when.                            | Wait.                                                                                           |
+| `refresh-failed`  | Renewing its sign-in failed, so the usage shown is the last value read.                        | If `AUTH_ERROR` is `invalid_request` and `LAST_REFRESH` is days old or `-`, `accounts relogin`. |
 | `quota-exhausted` | Kiro reported its quota as used up. It returns once a usage check confirms a new quota window. | Wait for the reset, or add accounts.                                                            |
 | `overage-blocked` | It is in paid overage, and `stop_on_overage` keeps such accounts out.                          | Decide whether to allow overage: see below.                                                     |
 | `needs-relogin`   | Kiro rejected its refresh token.                                                               | `kiro-provider accounts relogin <id or email>`.                                                 |
@@ -115,6 +117,8 @@ kiro-provider accounts refresh you@example.com --json
 ```
 
 `refresh` asks Kiro for each account's current usage right away and renews a token only when it is close to expiry.
+An account still waiting out an earlier renewal failure is skipped and reported with `REFRESH_BACKOFF`, the retry time and
+the last error.
 If any account fails, the command exits with a non-zero status and reports each account, so `--json` suits
 monitoring.
 

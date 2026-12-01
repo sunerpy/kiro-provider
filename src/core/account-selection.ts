@@ -2,6 +2,7 @@ import {
   DEFAULT_OVERAGE_POLICY,
   isAccessTokenError,
   isClientRegistrationExpired,
+  isCredentialBlocked,
   isIncludedQuotaExhausted,
   isOverageBlocked,
   isPermanentError,
@@ -53,9 +54,9 @@ export function isBlockedOnlyByOverage(
   policy: OveragePolicy = DEFAULT_OVERAGE_POLICY,
 ): boolean {
   if (!isOverageBlocked(account, policy)) return false;
-  if (isPermanentError(account.unhealthyReason)) return false;
-  if (isClientRegistrationExpired(account, now) || (account.refreshRetryAt ?? 0) > now)
-    return false;
+  // Covers needs-relogin rows and stale snapshots behind a failing refresh.
+  if (isCredentialBlocked(account, now)) return false;
+  if ((account.refreshRetryAt ?? 0) > now) return false;
   if (isIncludedQuotaExhausted(account)) return false;
   return hasUsableHealth(account, now);
 }

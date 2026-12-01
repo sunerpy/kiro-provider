@@ -33,7 +33,7 @@ class ProbeError extends Error {
 }
 type Protocol = "messages" | "responses";
 type HttpCheck = {
-  phase: "auth_backoff" | "healthy";
+  phase: "auth_backoff" | "stale_quota" | "healthy";
   protocol: Protocol;
   stream: boolean;
   status: number;
@@ -53,6 +53,7 @@ type ProbeReport = {
   cli_exit_status: number;
   cli_account_count: number;
   cli_refresh_failed: boolean;
+  cli_stale_quota_refresh_failed: boolean;
   cli_secrets_absent: boolean;
   http: HttpCheck[];
   fake_upstream_calls: number;
@@ -227,6 +228,7 @@ export async function runRefreshStateProbe(binary: string): Promise<ProbeReport>
     cli_exit_status: -1,
     cli_account_count: 0,
     cli_refresh_failed: false,
+    cli_stale_quota_refresh_failed: false,
     cli_secrets_absent: false,
     http: [],
     fake_upstream_calls: 0,
@@ -407,6 +409,20 @@ export async function runRefreshStateProbe(binary: string): Promise<ProbeReport>
     } finally {
       clearTimeout(cliTimer);
     }
+    const listingRoot = taskRoot;
+    const listAvailability = async (): Promise<string[] | undefined> => {
+      const listing = spawnCandidate(binary, ["accounts", "list", "--json"], listingRoot, env);
+      children.push(listing);
+      const timer = setTimeout(() => listing.child.kill("SIGKILL"), 5_000);
+      try {
+        if ((await listing.child.exited) !== 0) return undefined;
+        const [stdout] = await listing.output;
+        const rows: unknown = JSON.parse(stdout);
+        return Array.isArray(rows) ? rows.map((row) => String(row?.availability)) : undefined;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
     const matrix = async (phase: HttpCheck["phase"]): Promise<void> => {
       for (const protocol of ["messages", "responses"] as const)
         for (const stream of [false, true]) {
@@ -446,9 +462,9 @@ export async function runRefreshStateProbe(binary: string): Promise<ProbeReport>
           const delta = report.fake_upstream_calls - before;
           const visibleMarker = wire.includes(FIXTURE_MARKER);
           const passed =
-            phase === "auth_backoff"
-              ? response.status === 503 && expectedError && retryAfter && delta === 0
-              : response.status === 200 && visibleMarker && terminalEvent && delta === 1;
+            phase === "healthy"
+              ? response.status === 200 && visibleMarker && terminalEvent && delta === 1
+              : response.status === 503 && expectedError && retryAfter && delta === 0;
           report.http.push({
             phase,
             protocol,
@@ -465,11 +481,32 @@ export async function runRefreshStateProbe(binary: string): Promise<ProbeReport>
     };
     await matrix("auth_backoff");
     await finishChild(provider);
+    // 2026-12-01 shape: the row's quota snapshot is spent, its access token
+    // expired long ago and every refresh keeps failing. The snapshot cannot be
+    // re-read, so the CLI and both protocols must report the authentication
+    // failure, never a quota error.
+    const stale = new Database(databasePath, { strict: true });
+    try {
+      stale.run(
+        "UPDATE accounts SET used_count = limit_count, expires_at = ?, refresh_failure_count = 1683, refresh_failure_code = 'invalid_request', refresh_failed_at = ?, refresh_retry_at = ?, rate_limit_reset = ?",
+        [Date.now() - 19 * 86_400_000, Date.now(), Date.now() + 60_000, Date.now() + 600_000],
+      );
+    } finally {
+      stale.close();
+    }
+    provider = spawnCandidate(binary, ["serve", "--config", configPath], taskRoot, env);
+    children.push(provider);
+    await waitReady(provider, port);
+    const staleAvailability = await listAvailability();
+    report.cli_stale_quota_refresh_failed =
+      staleAvailability?.length === 1 && staleAvailability[0] === "refresh-failed";
+    await matrix("stale_quota");
+    await finishChild(provider);
     const reset = new Database(databasePath, { strict: true });
     try {
       reset.run(
-        "UPDATE accounts SET refresh_failure_count = NULL, refresh_failure_code = NULL, refresh_failed_at = NULL, refresh_retry_at = NULL, last_sync = ?, rate_limit_reset = 0",
-        [Date.now()],
+        "UPDATE accounts SET refresh_failure_count = NULL, refresh_failure_code = NULL, refresh_failed_at = NULL, refresh_retry_at = NULL, last_sync = ?, rate_limit_reset = 0, used_count = 10, expires_at = ?",
+        [Date.now(), Date.now() + 3_600_000],
       );
     } finally {
       reset.close();
@@ -486,8 +523,9 @@ export async function runRefreshStateProbe(binary: string): Promise<ProbeReport>
       report.cli_exit_status === 0 &&
       report.cli_account_count === 1 &&
       report.cli_refresh_failed &&
+      report.cli_stale_quota_refresh_failed &&
       report.cli_secrets_absent &&
-      report.http.length === 8 &&
+      report.http.length === 12 &&
       report.http.every((check) => check.passed) &&
       report.fake_upstream_calls === 4 &&
       report.blocked_external_requests === 0;

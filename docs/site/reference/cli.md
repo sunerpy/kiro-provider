@@ -70,7 +70,7 @@ Prints the stored accounts without any credential.
 
 | Option              | Meaning                                                                                                                                             |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--details`         | Adds ID, sign-in method, overage, last sync, token expiry, recheck time and generation.                                                             |
+| `--details`         | Adds ID, sign-in method, overage, last sync, token expiry, recheck time, renewal error and retry time, sign-in expiry, last renewal and generation. |
 | `--json`            | The same fields as JSON.                                                                                                                            |
 | `--sort <field>`    | `email` (default), `id`, `auth`, `region`, `health`, `availability`, `usage`, `overage`, `last-sync`, `last-used`, `token-expires` or `generation`. |
 | `--order asc\|desc` | Sort direction. Rows without a value for the field come last either way.                                                                            |
@@ -78,7 +78,8 @@ Prints the stored accounts without any credential.
 ## accounts refresh
 
 Fetches current usage from Kiro for one account or `--all`, and renews an access token that is close to expiry.
-`--json` prints one result per account.
+An account still inside an earlier renewal failure's backoff is not contacted and reports `REFRESH_BACKOFF` with the
+retry time and the last error. `--json` prints one result per account.
 
 ## accounts relogin
 

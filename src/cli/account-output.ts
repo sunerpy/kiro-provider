@@ -2,6 +2,7 @@ import type { AccountRefreshSummary } from "../core/quota-rechecker.js";
 import {
   DEFAULT_OVERAGE_POLICY,
   isClientRegistrationExpired,
+  isCredentialBlocked,
   isIncludedQuotaExhausted,
   isOverageBlocked,
   isPermanentError,
@@ -12,9 +13,11 @@ import type { StoredAccount } from "../storage/accounts-db.js";
 export type AccountListMode = "table" | "details" | "json";
 
 /**
- * Why an account is or is not selectable, in priority order. `quota-exhausted`
- * is the included quota (usedCount >= limitCount); `overage-blocked` is paid
- * overage above the configured threshold while stop_on_overage is on.
+ * Why an account is or is not selectable. `quota-exhausted` is the included
+ * quota (usedCount >= limitCount); `overage-blocked` is paid overage above the
+ * configured threshold while stop_on_overage is on. `refresh-failed` is reported
+ * instead of either quota gate once no unexpired access token remains, because
+ * the stored usage is then a snapshot that can no longer be re-read.
  */
 export type AccountAvailability =
   | "needs-relogin"
@@ -128,11 +131,15 @@ export function accountAvailability(
 ): AccountAvailability {
   if (isPermanentError(account.unhealthyReason) || isClientRegistrationExpired(account, now))
     return "needs-relogin";
-  if (isIncludedQuotaExhausted(account)) return "quota-exhausted";
-  if (isOverageBlocked(account, policy)) return "overage-blocked";
   // An elapsed retry window permits a new authentication probe; it does not
   // establish that the credentials recovered. Only a successful refresh/login
   // clears this persisted diagnostic state.
+  // Usage can only be re-read with a valid access token. Once the token has
+  // expired and refresh is failing, the quota columns are the last snapshot
+  // taken before authentication broke, so they must not mask the failure.
+  if (isCredentialBlocked(account, now)) return "refresh-failed";
+  if (isIncludedQuotaExhausted(account)) return "quota-exhausted";
+  if (isOverageBlocked(account, policy)) return "overage-blocked";
   if ((account.refreshFailureCount ?? 0) > 0) return "refresh-failed";
   if (account.rateLimitResetTime > now) return "rate-limited";
   if (!account.isHealthy) return "unhealthy";

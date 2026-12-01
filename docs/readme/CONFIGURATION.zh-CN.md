@@ -236,8 +236,11 @@ kiro-provider accounts remove <id|email>
 账号（额度未知、从未同步）在两个方向上都排在最后，键相同时依次回退到邮箱和内部 ID，
 因此顺序稳定。三种输出模式都遵循该排序。
 
-手工 refresh 始终调用 Kiro 权威用量接口，包括刚刷新过或当前已耗尽的账号；
+手工 refresh 会为每个选中的账号调用 Kiro 权威用量接口，包括刚刷新过或当前已
+耗尽的账号，处于刷新退避期的账号除外；
 仅在 access token 临近到期，或收到一次 invalid-bearer 响应后才刷新 token。
+仍处于此前刷新失败退避期的账号不会发出请求：结果报告 `REFRESH_BACKOFF`，附带
+重试时间以及最近一次失败的错误码和次数，也不会推迟该账号的下一次自动探测。
 只要任一账号失败、超时或需要重新登录，命令就返回非零退出码，并给出逐账号
 结果；`--json` 可用于监控。后台维护仍会自动完成临期 token 刷新、普通账号
 用量刷新以及耗尽账号的周期性额度恢复探测。
@@ -252,6 +255,9 @@ kiro-provider accounts remove <id|email>
 错误码，直到成功刷新或重新登录；重试时间到期本身不代表已经恢复。
 OIDC 的通用 `invalid_request` 错误不足以证明 refresh token 或客户端注册
 永久失效。刷新失败后显示的额度可能是旧快照，应同时查看最后同步时间。
+刷新失败且已没有未过期的 access token 时，`accounts list` 显示为
+`refresh-failed`，而不是 `quota-exhausted` 或 `overage-blocked`，因为这份
+用量已经无法重新读取。
 
 自动轮换 token 不能延长已经到期的底层授权会话。AWS 区分
 [应用会话与用户会话](https://docs.aws.amazon.com/singlesignon/latest/userguide/authconcept.html)，

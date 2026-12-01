@@ -270,9 +270,13 @@ value for the chosen column (an unknown quota, a row never synced) sort last in
 both directions, and equal keys fall back to email then internal ID, so the
 order is stable. All three output modes honour the sort.
 
-Manual refresh always calls Kiro's authoritative usage endpoint, including for
-fresh or currently exhausted rows. It refreshes an access token only when it is
-near expiry or after one invalid-bearer response. A partial failure produces a
+Manual refresh calls Kiro's authoritative usage endpoint for every selected
+row, including fresh or currently exhausted ones, unless the row is inside a
+refresh backoff. It refreshes an access token only when it is near expiry or
+after one invalid-bearer response. A row still inside the backoff of an earlier
+refresh failure is not contacted: its result reports
+`REFRESH_BACKOFF` with the retry time and the last failure code and count, and
+the row's next automatic probe is not postponed. A partial failure produces a
 non-zero exit code and a per-account result; `--json` is suitable for
 monitoring. Background maintenance remains responsible for automatic
 near-expiry token renewal, normal usage refresh, and periodic quota recovery.
@@ -290,7 +294,10 @@ failure keeps its diagnostic count and error code until a successful refresh or
 re-login; a retry deadline passing alone does not prove recovery. The generic
 OIDC `invalid_request` code does not prove that a refresh token or client
 registration is permanently invalid. Usage shown after refresh failures can be
-an old snapshot; check its last-sync timestamp.
+an old snapshot; check its last-sync timestamp. Once a refresh failure leaves
+no unexpired access token, `accounts list` reports `refresh-failed` instead of
+`quota-exhausted` or `overage-blocked`, because that usage can no longer be
+re-read.
 
 Automatic token rotation cannot extend an expired underlying authorization
 session. AWS documents the distinction between

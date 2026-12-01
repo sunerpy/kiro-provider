@@ -2,7 +2,7 @@ import { decodeRefreshToken, encodeRefreshToken } from "../kiro/auth.js";
 import { KiroTokenRefreshError } from "../kiro/errors.js";
 import {
   DEFAULT_OVERAGE_POLICY,
-  isPermanentError,
+  isCredentialBlocked,
   isQuotaExhausted,
   isRefreshTokenDead,
   type OveragePolicy,
@@ -186,8 +186,10 @@ export class AccountManager {
   /**
    * Whether the overage gate alone is what leaves nothing to select among the
    * given account ids (all accounts when omitted). True only when none of them
-   * is selectable, at least one remains after ignoring permanently dead rows,
-   * and every remaining one is blocked solely by overage above the threshold:
+   * is selectable, at least one remains after ignoring rows whose credentials
+   * cannot verify their quota (needs-relogin, or a failing refresh with an
+   * expired access token), and every remaining one is blocked solely by
+   * overage above the threshold:
    * not exhausted on its included quota, not unhealthy. A genuinely rate-limited
    * or included-quota-exhausted account therefore yields false, so the caller
    * keeps its wait / quota_exhausted handling for those. Lets the pipeline
@@ -196,8 +198,7 @@ export class AccountManager {
    */
   blockedByOverageOnly(accountIds?: ReadonlySet<string>, now = Date.now()): boolean {
     const candidates = this.accounts.filter(
-      (account) =>
-        (accountIds?.has(account.id) ?? true) && !isPermanentError(account.unhealthyReason),
+      (account) => (accountIds?.has(account.id) ?? true) && !isCredentialBlocked(account, now),
     );
     if (candidates.length === 0) return false;
     if (candidates.some((account) => isSelectableAccount(account, now, this.overagePolicy))) {
