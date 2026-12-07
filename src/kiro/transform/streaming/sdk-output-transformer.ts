@@ -200,6 +200,7 @@ export async function* transformSdkOutputStream(
           options.reasoningReplayDecision.mode = "conflict-omitted";
         }
         auditLog("warn", "anthropic_output_reasoning_conflict_omitted", {
+          request_id: options.diagnostics?.requestId,
           model: isFable51Model(model) ? "claude-fable-5-1" : "claude-opus-5-5",
           direction: "output",
           reasoning_event_count: prefix.reasoningEvents,

@@ -316,6 +316,19 @@ placeholder ...`。
    `normal_complete` 下 `reasoning_chars` 很大而 `visible_chars` 很小，是模型
    思考很多回答很短，不是流丢失。
 
+### `502 Upstream returned an undeclared tool call`（`unknown_upstream_tool`）
+
+模型调用了本轮请求没有声明的工具。Claude Code 遇到 502 会用同样的历史重试多次，所以
+同一个调用可能每次重试都失败。日志里是 `error_code: unknown_upstream_tool` 的
+`sdk_stream_upstream_error`，不含工具名。
+
+如果 Messages 请求里还有未加载的声明（`defer_loading`，Claude Code 开启工具搜索时都会
+发送），网关会把这类调用转给客户端，并记录 `undeclared_tool_call_forwarded` 事件。因此
+只有以下情况仍返回这个 502：请求里没有未加载的声明、thinking 签名是网关回放 token（实际
+display 为 `omitted`），或名称是 `web_search`、不符合 `[A-Za-z0-9_-]{1,128}`。
+`tool_choice: none` 下返回的是 `upstream_tool_choice_violation`。某个会话反复出现同一调用时，执行
+`/compact` 或新开会话。详见 [Claude Code 兼容边界](CLAUDE_CODE.zh-CN.md#兼容边界)。
+
 ## Reasoning 回放
 
 ### `400 unsupported_reasoning_display`

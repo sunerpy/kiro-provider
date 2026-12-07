@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "base_commit": "173cb8883f6d220726cedd34c4fd28e5f6c3a065",
+  "binary_sha256": "c0258dd3e07c1aaa8e832f76ca0e2c110d9bc7b1ec32275142fa3cffd076dbe2",
+  "binary_bytes": 98195584,
+  "source_contents_sha256": "0a529208edb0ff248849381643ef2c7643f2924c297cee2de9a1718e478949da",
+  "pre_ci": {
+    "passed": true,
+    "passed_tests": 3775,
+    "failed_tests": 0,
+    "line_coverage": 96.14,
+    "coverage_floor": 93.0
+  },
+  "probe": "scripts/probe-claude-deferred-tools.mjs",
+  "claude_clients": [
+    {
+      "version": "2.1.332",
+      "passed": true,
+      "compact_boundaries": 1,
+      "isolated_upstream_dispatches_with_legacy_history": 2,
+      "deferred_offer_pre_dispatch_400": 3,
+      "full_declarations_200": 2
+    },
+    {
+      "version": "2.1.333",
+      "passed": true,
+      "compact_boundaries": 1,
+      "isolated_upstream_dispatches_with_legacy_history": 2,
+      "deferred_offer_pre_dispatch_400": 3,
+      "full_declarations_200": 2
+    }
+  ],
+  "history_fixture": "synthetic history on the captured role/system and client tool offer shape",
+  "previous_worktree_candidate": {
+    "sha256": "f1933c5670213951c28d37c3ae7f8003c6b97e1b53f289e60c557de5a423378b",
+    "probe_passed": false,
+    "legacy_offer_dispatched_with_fixture_tool_count": 0
+  },
+  "live_inferences": 0
+}

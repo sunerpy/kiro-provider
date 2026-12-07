@@ -249,7 +249,9 @@ async function runCase(test) {
           : {}),
       });
       if (toolLoop) {
-        const adapted = adaptAnthropicMessagesRequest(body, {}, "v3-auto");
+        const adapted = adaptAnthropicMessagesRequest(
+          body, { anthropicBeta: request.headers.get("anthropic-beta") }, "v3-auto",
+        );
         if (!adapted.ok)
           return Response.json(
             {

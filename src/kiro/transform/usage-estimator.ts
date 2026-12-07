@@ -108,6 +108,7 @@ function contentTokens(value: unknown): number {
   if (!isRecord(value)) return 0;
   return (
     (typeof value.text === "string" ? estimateTextTokens(value.text) : 0) +
+    (value.json !== undefined ? estimateTextTokens(JSON.stringify(value.json)) : 0) +
     (value.image !== undefined ? imageTokens(value.image) : 0)
   );
 }

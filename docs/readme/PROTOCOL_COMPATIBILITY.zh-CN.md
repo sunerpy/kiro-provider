@@ -119,6 +119,12 @@ lineage 切换到 stateless 通道，V3 会明确报错，不会弱化 `store`�
 
 ## 3. 原生 Responses 通道
 
+响应的 `service_tier` 来自原生上游报告的具体公开档位。缺少证据时，JSON、SSE 和检索结果
+均返回 `null`。无状态通道没有实际档位信号。旧镜像曾回显请求中的默认档位，读取无法确认
+的旧值时也返回 `null`。Fast 请求仍返回明确错误。可选的 `OpenAI-Service-Tier` 头仅接受
+`fast` 或 `ultrafast`，并要求与请求体显式档位相同。缺少对应字段或两者冲突时，
+网关在派发前返回 HTTP 400。
+
 原生通道调用：
 
 ```text
@@ -265,8 +271,9 @@ boolean `ok`、string `reason`、可选 boolean `impossible`，仅前两项 requ
 `error` 事件，且永不发布部分文本。识别时记录只含哈希与计数的审计事件
 `anthropic_structured_output_enforced`；失败时记录只含 code 的
 `anthropic_structured_output_failed`。其他 `output_config` 键仍返回
-`unsupported_parameter`，message 级 `output_config` 仍返回
-`unsupported_message_field`。`responses_fidelity_mode` 不控制该变体：它只作用于
+`unsupported_parameter`，message 级格式变更返回 `unsupported_message_field`。
+重复 effort 与按需加载工具的规则见 [Claude Code](CLAUDE_CODE.zh-CN.md#兼容边界)。
+`responses_fidelity_mode` 不控制该变体：它只作用于
 Responses 通道，而 Messages 没有备选通道，因此该 profile 在 Messages 上始终可用。
 
 ## 5. Response 状态生命周期
@@ -338,6 +345,10 @@ Legacy 投影没有固定删除日期，移除继续采用证据门控。
 
 ## 8. 错误与遥测契约
 
+info 级 `sdk_dispatch_started` 记录本次派发的 `instruction_channel`、
+`system_block_count` 和 `active_tool_count`。Messages 的
+`anthropic_output_reasoning_conflict_omitted` 带同一网关 `request_id` 及前缀计数。
+
 Responses 与 Chat 使用 OpenAI error envelope，并保留 `code` 与 `param`；
 Anthropic 使用 Anthropic error envelope。
 
@@ -363,6 +374,9 @@ Anthropic 使用 Anthropic error envelope。
 结束后删除原始文件。
 
 ## 10. 验证证据
+
+[本地候选版验收结果](../audits/evidence/long-session-local-candidate-2026-12-01/validation.json)
+覆盖 Claude Code 工具发现、压缩恢复、两条 Responses 通道的实际档位，以及合成 Kiro 上游的用量计数。
 
 测试数量与客户端版本记录在带日期的追加式证据中，不固化在当前契约里。相关
 证据链为：

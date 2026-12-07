@@ -408,6 +408,20 @@ export function validateCompletedToolCalls(
   toolCalls: ReadonlyMap<string, ToolCallState>,
   validateArguments?: import("../../../core/tool-output-validation.js").ValidateToolArguments,
 ): void {
+  // Forwarding is reported only for an output whose every call passed.
+  try {
+    checkCompletedToolCalls(toolCalls, validateArguments);
+  } catch (error) {
+    validateArguments?.discard();
+    throw error;
+  }
+  validateArguments?.commit();
+}
+
+function checkCompletedToolCalls(
+  toolCalls: ReadonlyMap<string, ToolCallState>,
+  validateArguments?: import("../../../core/tool-output-validation.js").ValidateToolArguments,
+): void {
   for (const toolCall of toolCalls.values()) {
     if (!toolCall.stopped) {
       throw new ToolCallViolation(
@@ -505,13 +519,6 @@ export function resolveUsage(
     (reported.uncachedInputTokens ?? 0) +
     (reported.cacheReadInputTokens ?? 0) +
     (reported.cacheWriteInputTokens ?? 0);
-  let inputTokens =
-    reported.inputTokens ??
-    (typeof options.inputTokenEstimate === "function"
-      ? options.inputTokenEstimate()
-      : options.inputTokenEstimate) ??
-    0;
-  inputTokens = Math.max(inputTokens, minimumInput);
   const percentage = usage.contextUsagePercentage;
   const window = options.contextUsageWindow;
   const hasPercentage =
@@ -524,40 +531,42 @@ export function resolveUsage(
     window > 0;
   const observed = hasPercentage ? Math.round((window * percentage) / 100) : undefined;
   const saturated = hasPercentage && percentage === 100;
-  let context: "upstream" | "percentage" | "percentage_lower_bound" | "tokenizer" | "unavailable" =
-    reported.totalTokens !== undefined
-      ? "upstream"
-      : options.inputTokenEstimate !== undefined
-        ? "tokenizer"
-        : "unavailable";
-  if (reported.totalTokens === undefined && observed !== undefined) {
-    // Kiro's GPT percentage still uses the old raw 272k basis and clips at 100.
-    // It cannot be multiplied by the corrected 872k public prompt capacity.
-    // Once clipped it is only a lower bound; count the actual projected request.
-    const minimumOutput = reported.outputTokens ?? reported.reasoningTokens ?? 0;
-    const measuredFloor = (reported.inputTokens ?? minimumInput) + minimumOutput;
-    if (!saturated && observed > 0 && observed >= measuredFloor) {
-      // An available, calibrated observation outranks local rendering heuristics.
-      context = "percentage";
-      if (reported.inputTokens !== undefined) outputTokens = observed - inputTokens;
-      else {
-        outputTokens = Math.min(outputTokens, observed - minimumInput);
-        inputTokens = observed - outputTokens;
-      }
+  const measuredFloor =
+    (reported.inputTokens ?? minimumInput) +
+    (reported.outputTokens ?? reported.reasoningTokens ?? 0);
+  const calibratedTotal =
+    observed !== undefined && !saturated && observed > 0 && observed >= measuredFloor
+      ? observed
+      : undefined;
+  const measuredTotal = reported.totalTokens ?? calibratedTotal;
+  let inputTokens: number;
+  let context: "upstream" | "percentage" | "percentage_lower_bound" | "tokenizer" | "unavailable";
+  if (measuredTotal !== undefined) {
+    context = reported.totalTokens !== undefined ? "upstream" : "percentage";
+    if (reported.inputTokens !== undefined) {
+      inputTokens = reported.inputTokens;
+      outputTokens = measuredTotal - inputTokens;
     } else {
+      outputTokens = Math.min(outputTokens, measuredTotal - minimumInput);
+      inputTokens = measuredTotal - outputTokens;
+    }
+  } else {
+    context = options.inputTokenEstimate !== undefined ? "tokenizer" : "unavailable";
+    // Only walk the projected history when the upstream leaves the total unresolved.
+    inputTokens = Math.max(
+      minimumInput,
+      reported.inputTokens ??
+        (typeof options.inputTokenEstimate === "function"
+          ? options.inputTokenEstimate()
+          : options.inputTokenEstimate) ??
+        0,
+    );
+    if (observed !== undefined) {
+      // A clipped percentage is a lower bound on the raw window, not a cap.
       const total = Math.max(inputTokens + outputTokens, observed);
       if (total === observed && saturated) context = "percentage_lower_bound";
       if (reported.inputTokens !== undefined) outputTokens = total - inputTokens;
       else inputTokens = total - outputTokens;
-    }
-  }
-  if (reported.totalTokens !== undefined) {
-    // A measured total must never be enlarged by an estimate of one side.
-    if (reported.inputTokens === undefined) {
-      outputTokens = Math.min(outputTokens, reported.totalTokens - minimumInput);
-      inputTokens = reported.totalTokens - outputTokens;
-    } else {
-      outputTokens = reported.totalTokens - reported.inputTokens;
     }
   }
   return {

@@ -64,6 +64,7 @@ const ToolSchema = z
     type: z.string().min(1).optional(),
     description: z.string().optional(),
     input_schema: z.record(z.unknown()).optional(),
+    defer_loading: z.boolean().optional(),
   })
   .passthrough();
 
@@ -124,6 +125,7 @@ export type AdaptedAnthropicRequest = {
   readonly source: AnthropicMessagesRequest;
   readonly body: CanonicalRequest;
   readonly cacheControlCount: number;
+  readonly clientToolSearch: boolean;
   readonly contextManagementRequested: boolean;
   readonly thinkingDisplay?: "omitted" | "summarized";
   readonly thinkingDisplayMode?: "forced-omitted";
@@ -330,32 +332,61 @@ function systemParts(
   return parts;
 }
 
+interface ClientToolDiscovery {
+  readonly active: Map<string, boolean>;
+  deferredCount: number;
+  referenceCount: number;
+}
+
+const EAGER_TOOL_SEARCH_NOTICE =
+  "ToolSearch is no longer available. Tools listed earlier as deferred that are still available are declared in full: call them directly.";
+
+function hasEagerToolSearchNotice(message: AnthropicMessagesRequest["messages"][number]): boolean {
+  if (message.role !== "system") return false;
+  const endsWithNotice = (value: unknown): boolean => {
+    if (typeof value !== "string") return false;
+    const text = value.trimEnd();
+    return text === EAGER_TOOL_SEARCH_NOTICE || text.endsWith(`\n${EAGER_TOOL_SEARCH_NOTICE}`);
+  };
+  return typeof message.content === "string"
+    ? endsWithNotice(message.content)
+    : message.content.some((part) => part.type === "text" && endsWithNotice(part.text));
+}
+
+function unsupportedDeferredTool(index: number): AnthropicFailure {
+  const path = `tools.${index}.defer_loading`;
+  // Claude Code retries this diagnostic with explicit tool declarations.
+  return failure(`Invalid request: ${path} is not supported`, "unsupported_tool_field", path);
+}
+
 function toolResultContent(
   value: unknown,
   path: string,
+  discovery: ClientToolDiscovery,
+  isError: boolean,
 ):
   | AnthropicFailure
   | {
-      readonly text: readonly CanonicalTextPart[];
+      readonly parts: CanonicalToolResultPart["content"];
       readonly images: readonly CanonicalImagePart[];
     } {
   // Anthropic's tool_result.content is optional; an omitted result is empty.
-  if (value === undefined) return { text: [], images: [] };
-  if (typeof value === "string") return { text: [textPart(value, path)], images: [] };
+  if (value === undefined) return { parts: [], images: [] };
+  if (typeof value === "string") return { parts: [textPart(value, path)], images: [] };
   if (!Array.isArray(value)) {
     return failure(
-      `Invalid request: ${path} must be a string or text/image block array`,
+      `Invalid request: ${path} must be a string or an array of tool result blocks`,
       "unsupported_tool_result_content",
       path,
     );
   }
-  const text: CanonicalTextPart[] = [];
+  const parts: CanonicalToolResultPart["content"][number][] = [];
   const images: CanonicalImagePart[] = [];
   for (const [index, block] of value.entries()) {
     const blockPath = `${path}.${index}`;
     if (!isRecord(block)) {
       return failure(
-        `Invalid request: ${blockPath} must be a text or base64 image block`,
+        `Invalid request: ${blockPath} must be a text, base64 image, or tool_reference block`,
         "unsupported_tool_result_content",
         blockPath,
       );
@@ -369,7 +400,26 @@ function toolResultContent(
       if (keys) return keys;
       const cacheControl = validateCacheControl(block.cache_control, `${blockPath}.cache_control`);
       if (cacheControl) return cacheControl;
-      text.push(textPart(block.text, `${blockPath}.text`));
+      parts.push(textPart(block.text, `${blockPath}.text`));
+      continue;
+    }
+    if (block.type === "tool_reference") {
+      const keys = validateAllowedKeys(block, blockPath, new Set(["type", "tool_name"]));
+      if (keys) return keys;
+      if (
+        isError ||
+        typeof block.tool_name !== "string" ||
+        !discovery.active.has(block.tool_name)
+      ) {
+        return failure(
+          `Invalid request: ${blockPath} requires a successful result and a currently declared client tool`,
+          "invalid_tool_reference",
+          blockPath,
+        );
+      }
+      discovery.active.set(block.tool_name, true);
+      discovery.referenceCount++;
+      parts.push({ type: "tool_reference", toolName: block.tool_name, path: blockPath });
       continue;
     }
     if (block.type === "image") {
@@ -379,12 +429,12 @@ function toolResultContent(
       continue;
     }
     return failure(
-      `Invalid request: ${blockPath} must be a text or base64 image block`,
+      `Invalid request: ${blockPath} must be a text, base64 image, or tool_reference block`,
       "unsupported_tool_result_content",
       blockPath,
     );
   }
-  return { text, images };
+  return { parts, images };
 }
 
 function base64ImagePart(
@@ -562,6 +612,8 @@ function mapMessage(
   message: AnthropicMessagesRequest["messages"][number],
   index: number,
   model: string,
+  discovery: ClientToolDiscovery,
+  repeatedEffort: string | undefined,
 ):
   | AnthropicFailure
   | {
@@ -573,6 +625,17 @@ function mapMessage(
     } {
   const path = `messages.${index}`;
   for (const key of Object.keys(message)) {
+    // Claude Code repeats the top-level effort in a system turn. Its text
+    // still goes through normal instruction projection at its original index.
+    if (
+      key === "output_config" &&
+      message.role === "system" &&
+      repeatedEffort !== undefined &&
+      isRecord(message.output_config) &&
+      Object.keys(message.output_config).length === 1 &&
+      message.output_config.effort === repeatedEffort
+    )
+      continue;
     if (key !== "role" && key !== "content") {
       return failure(
         `Invalid request: ${path}.${key} is not supported`,
@@ -698,7 +761,12 @@ function mapMessage(
             blockPath,
           );
         }
-        const resultContent = toolResultContent(block.content, `${blockPath}.content`);
+        const resultContent = toolResultContent(
+          block.content,
+          `${blockPath}.content`,
+          discovery,
+          block.is_error === true,
+        );
         if (isFailure(resultContent)) return resultContent;
         if (resultContent.images.length > 0) {
           if (directImagePath !== undefined) {
@@ -715,7 +783,7 @@ function mapMessage(
         content.push({
           type: "tool_result",
           toolCallId: block.tool_use_id,
-          content: resultContent.text,
+          content: resultContent.parts,
           isError: block.is_error === true,
           path: blockPath,
         });
@@ -1261,10 +1329,11 @@ function mapTools(tools: AnthropicMessagesRequest["tools"]):
   | AnthropicFailure
   | {
       readonly declarations: readonly CanonicalToolDeclaration[];
+      readonly discovery: ClientToolDiscovery;
       readonly hosted?: HostedWebSearchDeclaration;
     } {
   const declarations: CanonicalToolDeclaration[] = [];
-  const names = new Set<string>();
+  const discovery: ClientToolDiscovery = { active: new Map(), deferredCount: 0, referenceCount: 0 };
   let hosted: HostedWebSearchDeclaration | undefined;
   for (const [index, tool] of (tools ?? []).entries()) {
     if (tool.type !== undefined) {
@@ -1282,14 +1351,13 @@ function mapTools(tools: AnthropicMessagesRequest["tools"]):
         return failure(`Invalid request: ${parsed.message}`, parsed.code, parsed.param);
       const cacheControl = validateCacheControl(tool.cache_control, `tools.${index}.cache_control`);
       if (cacheControl) return cacheControl;
-      if (names.has(tool.name)) {
+      if (discovery.active.has(tool.name) || hosted?.publicName === tool.name) {
         return failure(
           `Invalid request: duplicate tool name ${tool.name}`,
           "invalid_tool_declaration",
           `tools.${index}.name`,
         );
       }
-      names.add(tool.name);
       hosted = parsed.declaration;
       continue;
     }
@@ -1298,7 +1366,8 @@ function mapTools(tools: AnthropicMessagesRequest["tools"]):
         key !== "name" &&
         key !== "description" &&
         key !== "input_schema" &&
-        key !== "cache_control"
+        key !== "cache_control" &&
+        key !== "defer_loading"
       ) {
         return failure(
           `Invalid request: tools.${index}.${key} is not supported`,
@@ -1309,14 +1378,25 @@ function mapTools(tools: AnthropicMessagesRequest["tools"]):
     }
     const cacheControl = validateCacheControl(tool.cache_control, `tools.${index}.cache_control`);
     if (cacheControl) return cacheControl;
-    if (names.has(tool.name)) {
+    if (discovery.active.has(tool.name) || hosted?.publicName === tool.name) {
       return failure(
         `Invalid request: duplicate tool name ${tool.name}`,
         "invalid_tool_declaration",
         `tools.${index}.name`,
       );
     }
-    names.add(tool.name);
+    if (tool.defer_loading) {
+      if (tool.input_schema === undefined) return unsupportedDeferredTool(index);
+      if (tool.cache_control !== undefined) {
+        return failure(
+          "Deferred tools cannot have cache_control",
+          "unsupported_cache_control",
+          `tools.${index}.cache_control`,
+        );
+      }
+      discovery.deferredCount++;
+    }
+    discovery.active.set(tool.name, !tool.defer_loading);
     declarations.push({
       publicType: "function",
       name: tool.name,
@@ -1328,7 +1408,14 @@ function mapTools(tools: AnthropicMessagesRequest["tools"]):
       ...(tool.cache_control !== undefined ? { cachePoint: true } : {}),
     });
   }
-  return { declarations, ...(hosted !== undefined ? { hosted } : {}) };
+  if (discovery.deferredCount > 0 && discovery.deferredCount === declarations.length && !hosted) {
+    return failure(
+      "At least one tool must be immediately available for discovery",
+      "invalid_tool_declaration",
+      "tools",
+    );
+  }
+  return { declarations, discovery, ...(hosted !== undefined ? { hosted } : {}) };
 }
 
 function validateToolHistory(
@@ -1435,6 +1522,7 @@ export function adaptAnthropicMessagesRequest(
     readonly requireMaxTokens?: boolean;
     readonly unsupportedOutputTokenLimitMode?: "advisory";
     readonly thinkingDisplayMode?: "preserve" | "omitted";
+    readonly anthropicBeta?: string | null;
   } = {},
   projectionMode: ProtocolProjectionMode = "safe",
 ): AdaptAnthropicRequestResult {
@@ -1609,7 +1697,26 @@ export function adaptAnthropicMessagesRequest(
   }
   const mappedTools = mapTools(request.tools);
   if (isFailure(mappedTools)) return mappedTools;
-  const tools = mappedTools.declarations;
+  const deferredIndex = request.tools?.findIndex((tool) => tool.defer_loading === true) ?? -1;
+  if (
+    deferredIndex >= 0 &&
+    mappedTools.discovery.active.get("ToolSearch") === true &&
+    request.tool_choice?.type !== "none" &&
+    request.messages.some(hasEagerToolSearchNotice)
+  ) {
+    return unsupportedDeferredTool(deferredIndex);
+  }
+  const repeatedEffort =
+    (request.model === "claude-opus-5-5" || request.model === "claude-opus-5.5") &&
+    options.anthropicBeta?.split(",").some((value) => {
+      const beta = value.trim();
+      return (
+        beta === "per-turn-control-2026-07-01" ||
+        beta === "mid-conversation-output-config-2026-07-01"
+      );
+    })
+      ? request.output_config?.effort
+      : undefined;
 
   const messages: CanonicalMessage[] = [];
   const reasoningReplays: CanonicalRequest["reasoningReplays"][number][] = [];
@@ -1749,7 +1856,7 @@ export function adaptAnthropicMessagesRequest(
         `messages.${index}`,
       );
     }
-    const mapped = mapMessage(source, index, request.model);
+    const mapped = mapMessage(source, index, request.model, mappedTools.discovery, repeatedEffort);
     if ("ok" in mapped) return mapped;
     if (mapped.reasoningReplayConflictBlocks !== undefined) {
       reasoningReplayConflictMessages += 1;
@@ -1848,6 +1955,12 @@ export function adaptAnthropicMessagesRequest(
       "messages",
     );
   }
+  const tools = mappedTools.discovery.deferredCount
+    ? mappedTools.declarations.filter((tool) => mappedTools.discovery.active.get(tool.name))
+    : mappedTools.declarations;
+  const deferredTools = mappedTools.discovery.deferredCount
+    ? mappedTools.declarations.filter((tool) => !mappedTools.discovery.active.get(tool.name))
+    : [];
   const historyFailure = validateToolHistory(messages, tools);
   if (historyFailure) return historyFailure;
 
@@ -1890,6 +2003,7 @@ export function adaptAnthropicMessagesRequest(
     stream: request.stream,
     messages,
     tools,
+    ...(deferredTools.length > 0 ? { deferredTools } : {}),
     toolChoice: request.tool_choice?.type === "none" ? "none" : "auto",
     ...(request.output_config?.effort !== undefined
       ? {
@@ -1922,6 +2036,8 @@ export function adaptAnthropicMessagesRequest(
       source: request,
       body,
       cacheControlCount: count,
+      clientToolSearch:
+        mappedTools.discovery.deferredCount > 0 || mappedTools.discovery.referenceCount > 0,
       contextManagementRequested: request.context_management !== undefined,
       ...(thinkingDisplay !== undefined ? { thinkingDisplay } : {}),
       ...(forcedOmitted ? { thinkingDisplayMode: "forced-omitted" as const } : {}),

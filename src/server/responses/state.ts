@@ -13,6 +13,7 @@ import {
   parseReportedUsage,
   parseUsageAccounting,
 } from "../../protocol/usage.js";
+import type { reportedServiceTier } from "../service-tier.js";
 import type { LocalStructuredOutputFormat } from "./structured-output.js";
 
 /** A cited span of output text; offsets count Unicode code points. */
@@ -377,7 +378,6 @@ export interface ResponseRequestConfiguration {
   readonly tools: readonly ResponseTool[];
   readonly store?: boolean;
   readonly previousResponseId?: string | null;
-  readonly serviceTier?: "auto" | "default";
   readonly user?: string;
   readonly textFormat?: ResponseTextFormat;
 }
@@ -412,7 +412,6 @@ export function responseConfigurationFromCanonical(
     tools: request.tools.filter((tool) => tool.origin === "request").map(responseTool),
     store: request.store ?? false,
     previousResponseId: request.previousResponseId ?? null,
-    serviceTier: request.serviceTier,
     user: request.user,
   };
 }
@@ -426,7 +425,6 @@ const DEFAULT_CONFIGURATION: ResponseRequestConfiguration = {
   tools: [],
   store: false,
   previousResponseId: null,
-  serviceTier: undefined,
   user: undefined,
 };
 
@@ -451,7 +449,7 @@ export interface ResponseStateObject extends CodeReferenceMetadata {
     readonly effort: CanonicalRequest["requestedReasoningEffort"] | null;
     readonly summary: null;
   };
-  readonly service_tier: "auto" | "default" | null;
+  readonly service_tier: ReturnType<typeof reportedServiceTier>;
   readonly store: boolean;
   readonly temperature: null;
   readonly text: { readonly format: ResponseTextFormat };
@@ -497,7 +495,8 @@ export function responseState(input: {
     parallel_tool_calls: configuration.parallelToolCalls ?? true,
     previous_response_id: configuration.previousResponseId ?? null,
     reasoning: { effort: configuration.reasoningEffort, summary: null },
-    service_tier: configuration.serviceTier ?? null,
+    // GenerateAssistantResponse does not report a served tier.
+    service_tier: null,
     store: configuration.store ?? false,
     temperature: null,
     text: { format: configuration.textFormat ?? { type: "text" } },

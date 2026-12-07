@@ -19,6 +19,7 @@ import {
 } from "../ingress.js";
 import { chatToCanonical } from "../protocol/chat-adapter.js";
 import { parseChatCompletionRequest } from "../request-schema.js";
+import { validateServiceTierHeader } from "../service-tier.js";
 import { canonicalSessionLineage, chatSessionAffinity } from "../session-affinity.js";
 
 export type ChatCompletionDependencies = RouteDependencies;
@@ -45,6 +46,11 @@ export async function handleChatCompletions(
   if (!parsed.ok) {
     ingress.finalize();
     return parsed.response;
+  }
+  const tierError = validateServiceTierHeader(request, parsed.value.service_tier);
+  if (tierError) {
+    ingress.finalize();
+    return tierError;
   }
   const affinity = chatSessionAffinity(
     parsed.value,

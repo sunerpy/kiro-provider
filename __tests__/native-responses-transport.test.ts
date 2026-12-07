@@ -156,6 +156,7 @@ describe("native KiroRuntime Responses transport", () => {
         bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
         headers.push(new Headers(init?.headers).get("x-amzn-kiro-profile") ?? "");
         const response = nativeResponse(`resp_native_${call}`);
+        response.service_tier = "default";
         if (call === 2) response.previous_response_id = "resp_native_1";
         return Response.json(response);
       },

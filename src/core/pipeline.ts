@@ -2389,7 +2389,11 @@ async function runAttempt(
       }
       hostedBaseBody = attemptBody;
       if (attemptBody.toolChoice === "auto" && options.hostedSearch.declaration !== undefined) {
-        if (attemptBody.tools.some((tool) => tool.wireName === HOSTED_WEB_SEARCH_WIRE_NAME)) {
+        if (
+          [...attemptBody.tools, ...(attemptBody.deferredTools ?? [])].some(
+            (tool) => tool.wireName === HOSTED_WEB_SEARCH_WIRE_NAME,
+          )
+        ) {
           throw new RequestTransformError(
             "A client tool cannot use the hosted web_search wire name",
             "invalid_tool_declaration",
@@ -2577,6 +2581,12 @@ async function runAttempt(
     options.diagnostics?.dispatch(plannedAttempt);
     auditLog("info", "sdk_dispatch_started", {
       request_id: options.requestId,
+      instruction_channel: prepared.diagnostics.projection.instructionChannel,
+      system_block_count: attemptBody.messages.reduce(
+        (total, message) => total + (message.role === "system" ? message.content.length : 0),
+        0,
+      ),
+      active_tool_count: attemptBody.toolChoice === "auto" ? attemptBody.tools.length : 0,
       attempt: plannedAttempt,
       model: options.model,
       effective_model: prepared.effectiveModel,
@@ -3890,6 +3900,14 @@ export async function runChatCompletion(options: RunChatCompletionOptions): Prom
           path: tool.path,
           publicType: tool.publicType,
         })),
+        // Withheld from the model, with current schemas for direct calls.
+        ...(options.body.deferredTools ?? []).map((tool) => ({
+          name: tool.wireName,
+          schema: tool.inputSchema,
+          path: tool.path,
+          publicType: tool.publicType,
+          deferred: true,
+        })),
         ...(hostedDeclared && hostedSearch?.declaration
           ? [
               {
@@ -3903,6 +3921,21 @@ export async function runChatCompletion(options: RunChatCompletionOptions): Prom
       ],
       options.body.toolChoice !== "none",
       options.unexpectedToolCallFailure,
+      () => auditLog("info", "deferred_tool_call_forwarded", { request_id: options.requestId }),
+      // While the client withholds declarations it may hold tools it did not
+      // declare this turn; the hosted search name is never a client tool. A
+      // replay token binds the exact output, and Claude Code rewrites some
+      // inputs before replaying them, so that output keeps failing closed.
+      (options.body.deferredTools?.length ?? 0) > 0 &&
+        options.body.includeEncryptedReasoning !== true
+        ? {
+            reserved: new Set([HOSTED_WEB_SEARCH_WIRE_NAME]),
+            onForward: () =>
+              auditLog("info", "undeclared_tool_call_forwarded", {
+                request_id: options.requestId,
+              }),
+          }
+        : undefined,
     );
     // Hosted search always consumes generations as streams: the execution loop
     // needs each complete tool group, and a non-stream public response is

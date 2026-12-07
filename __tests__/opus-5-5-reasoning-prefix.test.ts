@@ -102,6 +102,7 @@ describe("Opus 5.5 bounded omitted reasoning prefix", () => {
             const omitted = audit.events("anthropic_output_reasoning_conflict_omitted");
             expect(omitted).toHaveLength(1);
             expect(omitted[0]).toMatchObject({
+              request_id: audit.events("sdk_dispatch_started")[0]?.request_id,
               model,
               direction: "output",
               reasoning_event_count: 2,
@@ -115,6 +116,7 @@ describe("Opus 5.5 bounded omitted reasoning prefix", () => {
               "prefix_bytes",
               "prefix_event_count",
               "reasoning_event_count",
+              "request_id",
               "timestamp",
             ]);
           } finally {

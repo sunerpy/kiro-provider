@@ -32,6 +32,7 @@ import type { RouteDependencies } from "../ingress.js";
 import type { IngressSignals } from "../request-lifecycle.js";
 import type { ResponsesInputItem } from "../request-schema.js";
 import { type ResponsesRequest, ResponsesRequestSchema } from "../request-schema.js";
+import { reportedServiceTier } from "../service-tier.js";
 import { responsesSessionAffinity, type SessionAffinityHint } from "../session-affinity.js";
 import { RESPONSES_CAPABILITY_EVIDENCE, responsesCapability } from "./capabilities.js";
 import type { NativeResponseOwner, ResponseContinuationContext } from "./continuation.js";
@@ -426,10 +427,7 @@ function normalizeResponseObject(
   normalized.previous_response_id =
     prepared.request.previous_response_id ?? normalized.previous_response_id ?? null;
   normalized.metadata = prepared.request.metadata ?? {};
-  normalized.service_tier =
-    prepared.request.service_tier === "auto" || prepared.request.service_tier === "default"
-      ? prepared.request.service_tier
-      : (normalized.service_tier ?? null);
+  normalized.service_tier = reportedServiceTier(value.service_tier);
   normalized.user = prepared.request.user ?? null;
   normalized.safety_identifier = prepared.request.safety_identifier ?? null;
   normalized.prompt_cache_key = prepared.request.prompt_cache_key ?? null;

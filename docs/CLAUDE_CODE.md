@@ -252,8 +252,8 @@ code points, validates it locally, and only then publishes exactly one text
 block containing that JSON with `stop_reason: "end_turn"`. Successful responses
 carry `x-kiro-structured-output: single-string-object-v1`. `output_config.effort`
 keeps working alongside `format`; every other `output_config` key (for example
-`task_budget`) keeps its `unsupported_parameter` rejection, and `output_config`
-inside a message keeps its `unsupported_message_field` rejection.
+`task_budget`) keeps its `unsupported_parameter` rejection. Message-local
+format changes return `unsupported_message_field`.
 
 The profile fails closed. Unrecognized schema shapes, enabled thinking, or a forced
 `tool_choice` with `format` returns `400 unsupported_structured_output`. An
@@ -478,6 +478,59 @@ thinking is provider-specific, a new session. Within the Kiro process, select
 the built-in `fable` alias or set `KIROCLAUDE_MODEL=fable`.
 
 ## Compatibility boundary
+
+Claude Code can discover client tools on demand. A custom declaration with
+`defer_loading: true` enters the Kiro tool catalog when a successful client
+tool result in the submitted history contains its `tool_reference`. The
+gateway sends the reference as an ordered JSON result block and supplies the
+current declaration to Kiro. Both generation and token counting return
+`x-kiro-tool-search-mode: client-references` for this projection. Compaction
+can remove references, after which the client can discover the tool again.
+A withdrawn declaration cannot authorize another call. Anthropic-hosted tool
+search requires a separate execution contract and returns a typed error.
+
+If a reopened session still carries Claude Code's earlier instruction to call
+tools directly and advertises ToolSearch with deferred declarations again,
+the gateway requests full declarations before inference. Current declarations
+remain the source of tool authorization. Direct calls to a currently declared
+deferred tool use the same input schema validation as calls to loaded tools.
+Deferred declarations include an explicit `input_schema`.
+
+Claude Code 2.1.332 and 2.1.333 load tools dynamically. A fresh process, such
+as a workflow subagent, declares only discovered tools plus
+`DeferredToolPlaceholder`, and the model can still call an undiscovered tool
+by name. The client then runs that tool. While a request withholds at least one
+declaration, the gateway forwards a call whose name no current declaration
+carries without changing its input. It has no schema for that tool, so it only
+checks that the input is a JSON object. It records a count-only
+`undeclared_tool_call_forwarded` audit event. The client either runs the tool
+or returns its own error.
+
+The pass-through does not apply when the thinking signature is a gateway
+replay token, which happens when the effective display is `omitted`, including
+the forced-omitted policy. The token binds the exact output, and Claude Code
+rewrites some inputs before replaying them, for example `"true"` to `true` for
+a boolean field. The Paseo-launched sessions that hit this failure sent no
+display and received raw signatures, so they get the pass-through. Claude Code
+2.1.333 in print mode (`claude -p`) sends `display: "omitted"` and keeps the
+earlier failure. Such calls fail with `unknown_upstream_tool`, as do names
+outside `[A-Za-z0-9_-]{1,128}`, the hosted `web_search` name and calls in
+requests that withhold nothing. Under `tool_choice: none` any call fails with
+`upstream_tool_choice_violation`, and a non-object input fails with
+`upstream_tool_schema_violation`.
+
+For the Opus 5.5 base model, a system turn may repeat the explicit top-level
+`output_config.effort` with the `per-turn-control-2026-07-01` or
+`mid-conversation-output-config-2026-07-01` beta. The system text keeps its
+position. A different effort or extra message-local controls return
+`unsupported_message_field`.
+
+The [offline client probe](../scripts/probe-claude-deferred-tools.mjs) takes
+`--binary`, `--claude` and an optional `--launcher`. It runs the candidate on a
+temporary loopback port with a synthetic MCP catalog, exercises a named reader
+role and resumes after a real `/compact`. It also reconstructs older eager tool
+history at the gateway boundary and checks the client's declaration resend.
+A fresh client also runs a direct call to a tool it never declared.
 
 The adapter accepts the request shapes observed from Claude Code 2.1.270:
 

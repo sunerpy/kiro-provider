@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-04",
+  "change": "messages-undeclared-tool-call-passthrough",
+  "base_commit": "173cb8883f6d220726cedd34c4fd28e5f6c3a065",
+  "binary_sha256": "8cd43e94633f78d2392e0b1503464fb936ea3f99efd983fda522284d6802d243",
+  "binary_bytes": 98195584,
+  "pre_ci": {
+    "passed": true,
+    "passed_tests": 3781,
+    "failed_tests": 0,
+    "line_coverage": 96.14,
+    "coverage_floor": 93.0
+  },
+  "production_observation": {
+    "installed_binary_sha256": "c0258dd3e07c1aaa8e832f76ca0e2c110d9bc7b1ec32275142fa3cffd076dbe2",
+    "window_start": "2026-12-01T15:51:39Z",
+    "window_end": "2026-12-04T08:40:49Z",
+    "unknown_upstream_tool_requests": 85,
+    "conversations": 22,
+    "requests_by_utc_day": {
+      "2026-12-01": 12,
+      "2026-12-02": 46,
+      "2026-12-03": 12,
+      "2026-12-04": 15
+    },
+    "client_transcript_shapes": [
+      {
+        "client": "claude-code workflow subagent",
+        "declared_tools": 11,
+        "deferred_declarations": 1,
+        "deferred_placeholder": 1,
+        "declared_mcp_tools": 1,
+        "eager_mode_notice": false
+      },
+      {
+        "client": "claude-code session",
+        "declared_tools": 23,
+        "deferred_declarations": 10,
+        "deferred_placeholder": 1,
+        "declared_mcp_tools": 10,
+        "eager_mode_notice": false
+      }
+    ],
+    "anthropic_thinking_display_overridden": 0,
+    "failing_session_requests_without_thinking_display": 599,
+    "failing_session_requests_with_thinking_display": 0,
+    "failing_session_thinking_signatures": "raw-upstream"
+  },
+  "client_capture": {
+    "client": "claude-code 2.1.333",
+    "network": "none",
+    "fresh_process_declares_undiscovered_mcp_tools": false,
+    "direct_call_to_undeclared_tool_executed": true,
+    "replayed_input_coerced_to_schema_type": true,
+    "print_mode_thinking_display": "omitted"
+  },
+  "probe": "scripts/probe-claude-deferred-tools.mjs",
+  "claude_clients": [
+    {
+      "version": "2.1.332",
+      "passed": true,
+      "undeclared_calls_forwarded": 1,
+      "upstream_observations": 14,
+      "compact_boundaries": 1,
+      "deferred_offer_pre_dispatch_400": 3,
+      "direct_mode_thinking_display_removed": 2
+    },
+    {
+      "version": "2.1.333",
+      "passed": true,
+      "undeclared_calls_forwarded": 1,
+      "upstream_observations": 14,
+      "compact_boundaries": 1,
+      "deferred_offer_pre_dispatch_400": 3,
+      "direct_mode_thinking_display_removed": 2
+    }
+  ],
+  "installed_binary_probe": {
+    "client": "claude-code 2.1.333",
+    "passed": false,
+    "failure": "client retried after the gateway rejected the direct call"
+  },
+  "replay_after_client_input_coercion": {
+    "raw_upstream_signature_status": 200,
+    "gateway_minted_replay_token_status_if_forwarded": 400,
+    "gateway_minted_replay_token_policy": "fail_closed_unknown_upstream_tool"
+  },
+  "live_inferences": 0,
+  "independent_review": {
+    "reviewers": 3,
+    "verifier": 1,
+    "findings": 11,
+    "confirmed_important": 1,
+    "confirmed_nit": 2,
+    "refuted": 2,
+    "plausible": 1,
+    "duplicates_merged": 5,
+    "resolved": [
+      "token_bound_outputs_fail_closed",
+      "forwarded_audit_after_whole_output_passes",
+      "documented_failure_codes_corrected",
+      "probe_distinguishes_client_error_from_gateway_rejection"
+    ]
+  }
+}

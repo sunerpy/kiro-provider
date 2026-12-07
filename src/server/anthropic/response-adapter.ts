@@ -36,6 +36,7 @@ import {
 } from "./structured-output.js";
 
 export type AnthropicCompatibilityOptions = {
+  readonly clientToolSearch?: boolean;
   readonly thinkingDisplay?: "omitted" | "summarized";
   readonly thinkingDisplayMode?: "forced-omitted";
   readonly contextManagementRequested?: boolean;
@@ -109,6 +110,7 @@ export function compatibilityHeaders(
   options: AnthropicCompatibilityOptions,
 ): Record<string, string> | undefined {
   const headers: Record<string, string> = {};
+  if (options.clientToolSearch) headers["x-kiro-tool-search-mode"] = "client-references";
   if (options.thinkingDisplayMode === "forced-omitted") {
     headers["x-kiro-thinking-display-mode"] = "forced-omitted";
   }
