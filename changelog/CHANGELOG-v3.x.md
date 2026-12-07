@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.12.0](https://github.com/sunerpy/kiro-provider/compare/v3.11.0...v3.12.0) (2026-12-07)
+
+
+### Features
+
+* **claude:** 支持 Claude Code 工具按需加载 ([#159](https://github.com/sunerpy/kiro-provider/issues/159)) ([87966ed](https://github.com/sunerpy/kiro-provider/commit/87966ed2184f54b9aa2bd8b605fc2130dc6fe741))
+
 ## [3.11.0](https://github.com/sunerpy/kiro-provider/compare/v3.10.1...v3.11.0) (2026-12-01)
 
 
