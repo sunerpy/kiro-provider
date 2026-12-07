@@ -381,6 +381,23 @@ stopped":
    A large `reasoning_chars` with small `visible_chars` on a `normal_complete`
    is a model that thought and answered briefly, not a lost stream.
 
+### `502 Upstream returned an undeclared tool call` (`unknown_upstream_tool`)
+
+The model called a tool that the current request does not declare. Claude Code
+retries a 502 several times with the same history, so the same call can fail
+on every retry. The log has `sdk_stream_upstream_error` with
+`error_code: unknown_upstream_tool` and no tool name.
+
+A Messages request that withholds declarations (`defer_loading`, which Claude
+Code sends whenever tool search is on) forwards such a call to the client
+instead, with an `undeclared_tool_call_forwarded` event. The 502 therefore
+remains only when the request withholds nothing, its thinking signature is a
+gateway replay token (effective display `omitted`), or the name is `web_search`
+or outside `[A-Za-z0-9_-]{1,128}`. Under `tool_choice: none` the code is
+`upstream_tool_choice_violation` instead. Run `/compact` or start a new session
+when one conversation keeps repeating the call. See
+[Claude Code compatibility](CLAUDE_CODE.md#compatibility-boundary).
+
 ## Reasoning replay
 
 ### `400 unsupported_reasoning_display`

@@ -10,14 +10,9 @@ import { toKiroDocument } from "./document-handler.js";
 import { RequestTransformError } from "./errors.js";
 import { convertImagesToKiroFormat, type UnifiedImage } from "./image-handler.js";
 
-interface ToolResult {
-  toolUseId: string;
-  content: { text: string }[];
-  status: "success" | "error";
-}
-
 type AssistantResponse = NonNullable<CodeWhispererMessage["assistantResponseMessage"]>;
 type UserInput = NonNullable<CodeWhispererMessage["userInputMessage"]>;
+type ToolResults = NonNullable<NonNullable<UserInput["userInputMessageContext"]>["toolResults"]>;
 
 function dataUrlImage(url: string, path: string): UnifiedImage {
   if (!url.startsWith("data:")) {
@@ -69,13 +64,17 @@ function canonicalDocuments(
   );
 }
 
-function toolResults(parts: readonly CanonicalContentPart[]): ToolResult[] {
+function toolResults(parts: readonly CanonicalContentPart[]): ToolResults {
   return parts.flatMap((part) =>
     part.type === "tool_result"
       ? [
           {
             toolUseId: part.toolCallId,
-            content: part.content.map((content) => ({ text: content.text })),
+            content: part.content.map((item) =>
+              item.type === "tool_reference"
+                ? { json: { type: item.type, tool_name: item.toolName } }
+                : { text: item.text },
+            ),
             status: part.isError ? "error" : "success",
           },
         ]

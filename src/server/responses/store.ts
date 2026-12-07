@@ -8,6 +8,7 @@ import {
 } from "../../protocol/output.js";
 import type { AccountsDatabase, StoredResponseRecord } from "../../storage/accounts-db.js";
 import type { ResponsesRequest } from "../request-schema.js";
+import { reportedServiceTier } from "../service-tier.js";
 import {
   ResponseContextError,
   type ResponseContinuationContext,
@@ -297,11 +298,13 @@ export class SqliteResponseStore implements PipelineResponseStore {
         model: response.model,
         responseJson: jsonStringify(response),
         inputItemsJson: jsonStringify(inputItems),
-        canonicalJson: jsonStringify(
-          continuation
+        canonicalJson: jsonStringify({
+          ...(continuation
             ? { version: 3, continuation }
-            : { version: 2, transport: "kiro-native-responses" },
-        ),
+            : { version: 2, transport: "kiro-native-responses" }),
+          // Older mirrors could echo the requested default even when Kiro returned no tier.
+          ...(response.service_tier === "default" ? { reportedDefaultTier: true } : {}),
+        }),
         createdAt: response.created_at * 1_000,
         lastSeen: now,
         expiresAt: now + this.ttlMs,
@@ -328,6 +331,7 @@ export class SqliteResponseStore implements PipelineResponseStore {
       const envelope = jsonParse(record.canonicalJson) as {
         version?: unknown;
         continuation?: unknown;
+        reportedDefaultTier?: unknown;
       };
       if (envelope?.version !== 1 && envelope?.version !== 2 && envelope?.version !== 3) {
         throw new ResponseContextError("Stored response uses an unsupported continuation version");
@@ -343,14 +347,20 @@ export class SqliteResponseStore implements PipelineResponseStore {
       if (!isResponseStateObject(response, responseId) || !Array.isArray(inputItems)) {
         throw new TypeError("Stored response state has an invalid shape");
       }
+      const transport = continuation?.success
+        ? continuation.data.transport
+        : envelope.version === 1
+          ? "stateless"
+          : "native";
+      const tier = reportedServiceTier(response.service_tier);
+      const servedTier =
+        transport === "stateless" || (tier === "default" && envelope.reportedDefaultTier !== true)
+          ? null
+          : tier;
       return {
-        response,
+        response: { ...response, service_tier: servedTier },
         inputItems,
-        transport: continuation?.success
-          ? continuation.data.transport
-          : envelope.version === 1
-            ? "stateless"
-            : "native",
+        transport,
         ...(continuation?.success ? { continuation: continuation.data } : {}),
         ...(canonical === undefined
           ? {}

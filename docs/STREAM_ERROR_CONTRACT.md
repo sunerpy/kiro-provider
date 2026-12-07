@@ -90,6 +90,11 @@ result.
 | `web_search_replay_owner_unavailable` | retryable   | The account that owns the turn can no longer serve its next generation; the turn is never moved to a guessed account. |
 | `web_search_iteration_limit`          | fatal       | Responses reached `web_search_max_calls + 1` generations. Messages pauses with `pause_turn` instead.                   |
 
+A Messages request that withholds declarations (`defer_loading`) forwards a
+well-formed undeclared name to the client instead of failing with
+`unknown_upstream_tool`, unless a gateway replay token binds the output; see
+[Claude Code](CLAUDE_CODE.md#compatibility-boundary).
+
 `unknown_upstream_tool` and `invalid_custom_tool_input` are model-output
 failures rather than transport or provider-protocol failures. They keep the
 fatal disposition for now: retrying may repeat the same output, and the alias

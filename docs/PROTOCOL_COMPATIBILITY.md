@@ -141,6 +141,15 @@ reasoning semantics.
 
 ## 3. Native Responses lane
 
+The response `service_tier` comes from a concrete, public tier reported by the
+native upstream. Missing evidence yields `null` in JSON, SSE and retrieval.
+The stateless transport has no served-tier signal. Earlier mirrors may have
+echoed a requested default, so retrieval reports `null` for ambiguous legacy
+values. Requests for Fast remain unsupported. An optional
+`OpenAI-Service-Tier` header must name `fast` or `ultrafast` and match the
+explicit body tier. A missing body tier or conflicting header returns HTTP 400
+before generation.
+
 The native lane calls:
 
 ```text
@@ -316,8 +325,9 @@ become the SSE `error` event carrying the same code, and no partial text is
 ever published. Recognition emits the hash-and-count audit event
 `anthropic_structured_output_enforced`; failures emit
 `anthropic_structured_output_failed` with the code only. Other `output_config`
-keys keep `unsupported_parameter` and message-level `output_config` keeps
-`unsupported_message_field`. `responses_fidelity_mode` does not gate this
+keys keep `unsupported_parameter` and message-level format changes return
+`unsupported_message_field`. See [Claude Code](CLAUDE_CODE.md#compatibility-boundary)
+for repeated effort and client-side deferred tools. `responses_fidelity_mode` does not gate this
 variant: it governs only the Responses lane, and Messages has no alternative
 lane, so the profile is always available there.
 
@@ -397,6 +407,11 @@ evidence-gated.
 
 ## 8. Error and telemetry contract
 
+The info-level `sdk_dispatch_started` event includes `instruction_channel`,
+`system_block_count`, and `active_tool_count` for the actual attempt. For
+Messages, `anthropic_output_reasoning_conflict_omitted` carries the same local
+`request_id` and the bounded prefix counts.
+
 Responses and Chat errors use the OpenAI envelope and preserve `code` and
 `param`. Anthropic errors use the Anthropic envelope.
 
@@ -424,6 +439,10 @@ secrets. They must stay owner-only and be deleted after sanitized evidence is
 preserved.
 
 ## 10. Validation evidence
+
+The [local candidate results](audits/evidence/long-session-local-candidate-2026-12-01/validation.json)
+cover Claude Code tool discovery and compaction, served tiers on both Responses
+transports, and usage accounting against a synthetic Kiro endpoint.
 
 Validation counts and client versions live in dated, append-only records rather
 than this current contract. The relevant evidence chain is:

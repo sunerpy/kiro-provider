@@ -91,7 +91,10 @@ export interface CodeWhispererMessage {
     userInputMessageContext?: {
       toolResults?: Array<{
         toolUseId: string;
-        content: Array<{ text?: string }>;
+        content: Array<
+          | { text: string; json?: never }
+          | { json: { type: "tool_reference"; tool_name: string }; text?: never }
+        >;
         status?: string;
       }>;
       tools?: Array<

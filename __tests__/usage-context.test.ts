@@ -1,15 +1,19 @@
-import { expect, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
+import { ConfigSchema } from "../src/config/schema.js";
+import { ModelCapabilityService } from "../src/kiro/model-capabilities.js";
 import {
   resolveUsage,
   type UsageState,
   updateUsageState,
 } from "../src/kiro/transform/streaming/sdk-stream-runtime.js";
+import * as estimator from "../src/kiro/transform/usage-estimator.js";
 import {
   estimateSdkInputTokens,
   estimateTextTokens,
 } from "../src/kiro/transform/usage-estimator.js";
 import { normalizeReportedUsage } from "../src/protocol/usage.js";
 import { responseUsage } from "../src/server/responses/state.js";
+import { messagesFixture, messagesSseEvents } from "./messages-regression-helpers.js";
 
 function request(text: string) {
   return {
@@ -90,6 +94,78 @@ test("a calibrated unsaturated observation outranks an opaque-content rendering 
   expect(result.totalTokens).toBe(68_000);
   expect(result.accounting?.context).toBe("percentage");
 });
+
+test("only tokenizes projected history when the upstream usage leaves the input unresolved", () => {
+  const estimate = mock(() => 790_000);
+  const options = { inputTokenEstimate: estimate, contextUsageWindow: 1_000_000 };
+  for (const state of [{ contextUsagePercentage: 48 }, { totalTokens: 480_000 }]) {
+    const result = resolveUsage(state, "OK", "claude-opus-5.5", options);
+    expect(result).toMatchObject({ inputTokens: 479_999, outputTokens: 1, totalTokens: 480_000 });
+  }
+  expect(estimate).not.toHaveBeenCalled();
+  for (const state of [
+    {},
+    { contextUsagePercentage: 100 },
+    { contextUsagePercentage: 0 },
+    { contextUsagePercentage: 0.001, uncachedInputTokens: 500 },
+  ]) {
+    resolveUsage(state, "OK", "claude-opus-5.5", options);
+  }
+  expect(estimate).toHaveBeenCalledTimes(4);
+});
+
+test.each([false, true])(
+  "Messages reports the final usage of a long tool history without retokenizing it (stream=%s)",
+  async (stream) => {
+    const capabilities = new ModelCapabilityService(
+      ConfigSchema.parse({ api_keys: ["usage-fixture-only"], dynamic_model_catalog: false }),
+    );
+    spyOn(capabilities, "contextUsageWindow").mockReturnValue(1_000_000);
+    const tokenize = spyOn(estimator, "estimateSdkInputTokens");
+    let percentage = 48;
+    try {
+      const f = messagesFixture(undefined, {
+        dependencies: { modelCapabilities: capabilities },
+        stream: async function* () {
+          yield { assistantResponseEvent: { content: "OK" } };
+          yield { contextUsageEvent: { contextUsagePercentage: percentage } };
+          yield { meteringEvent: { usage: 1, unit: "credit" } };
+        },
+      });
+      const messages = Array.from({ length: 60 }, (_, i) => [
+        { role: "user", content: `Synthetic question ${i}` },
+        {
+          role: "assistant",
+          content: [{ type: "tool_use", id: `fixture_${i}`, name: "archived_lookup", input: {} }],
+        },
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: `fixture_${i}`,
+              content: "Synthetic search result. ".repeat(60),
+            },
+          ],
+        },
+        { role: "assistant", content: "Recorded." },
+      ]).flat();
+      messages.push({ role: "user", content: "Finish the fixture." });
+      for (percentage of [48, 100]) {
+        const response = await f.request({ model: "claude-opus-5-5", messages, stream });
+        expect(response.status).toBe(200);
+        const usage = stream
+          ? messagesSseEvents(await response.text()).find((e) => e.type === "message_delta")?.usage
+          : ((await response.json()) as { usage: unknown }).usage;
+        expect(usage).toMatchObject({ input_tokens: percentage * 10_000 - 1, output_tokens: 1 });
+        expect(tokenize).toHaveBeenCalledTimes(percentage === 48 ? 0 : 1);
+      }
+      expect(f.inputs).toHaveLength(2);
+    } finally {
+      tokenize.mockRestore();
+    }
+  },
+);
 
 test("100 percent is a lower bound, not a 272k cap or an 872k observation", () => {
   for (const tokens of [300_030, 790_030]) {

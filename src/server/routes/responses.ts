@@ -89,6 +89,7 @@ import {
   type LocalStructuredOutputProfile,
 } from "../responses/structured-output.js";
 import { type ResponsesToolBridge, reportToolRestoreFailure } from "../responses/tool-bridge.js";
+import { validateServiceTierHeader } from "../service-tier.js";
 import { canonicalSessionLineage, responsesSessionAffinity } from "../session-affinity.js";
 
 export type ResponsesDependencies = RouteDependencies;
@@ -682,6 +683,11 @@ async function handleResponsesCore(
     return normalized;
   }
   const normalizedBody = normalized.request;
+  const tierError = validateServiceTierHeader(request, normalizedBody.service_tier);
+  if (tierError) {
+    ingress.finalize();
+    return tierError;
+  }
   const localStructuredOutputProfile = normalized.localStructuredOutputProfile;
   const localStructuredOutputStoreDefaulted =
     normalized.localStructuredOutputStoreDefaulted === true;

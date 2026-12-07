@@ -213,7 +213,7 @@ Claude Code 2.1.280 通过一个 `/v1/messages` 旁路请求生成会话标题�
 才发布恰好一个包含该 JSON 的 text block，`stop_reason` 为 `end_turn`。成功响应带
 `x-kiro-structured-output: single-string-object-v1`。`output_config.effort` 可与
 `format` 同时使用；其他任何 `output_config` 键（例如 `task_budget`）仍返回
-`unsupported_parameter`，message 内的 `output_config` 仍返回
+`unsupported_parameter`，message 内的格式变更返回
 `unsupported_message_field`。
 
 该 profile 采取 fail closed。未识别的 Schema 形状、开启 thinking、或与 `format` 同时
@@ -391,6 +391,41 @@ provider，还应新建会话，不能在已有会话中当作普通模型切换
 直接选择内置 `fable` 别名，或设置 `KIROCLAUDE_MODEL=fable`。
 
 ## 兼容边界
+
+Claude Code 可按需发现客户端工具。当前请求声明了 `defer_loading: true` 的自定义工具时，
+成功的工具结果中对应的 `tool_reference` 会将该工具加入本轮 Kiro 工具列表。网关在原位置
+用 JSON 块传递工具引用，并向 Kiro 提供当前声明。生成与 token 计数均用
+`x-kiro-tool-search-mode: client-references` 标明此投影。压缩移除引用后，客户端可重新发现
+工具。撤销的声明不能授权新调用。Anthropic 托管工具搜索需要独立的执行能力，仍返回类型化错误。
+
+旧会话恢复时，如果历史还带着 Claude Code 生成的直接调用提示，而新请求重新开启了
+ToolSearch 和按需加载，网关会在推理前要求客户端重发完整工具声明。本轮声明决定哪些工具
+可以调用。直接调用已声明但尚未加载的工具时，网关仍按当前的输入 schema 校验。
+延迟加载的工具声明必须带上 `input_schema`。
+
+Claude Code 2.1.332 和 2.1.333 会动态加载工具。新进程（例如 workflow 子 agent）只声明
+已发现的工具和 `DeferredToolPlaceholder`，模型仍可能按名称直接调用尚未发现的工具，客户端
+也会执行。只要请求里还有未加载的声明，网关就把本轮没有声明的工具调用原样转给客户端：
+网关没有它的 schema，因此不改动参数，只检查参数是 JSON 对象，并记录仅含计数的
+`undeclared_tool_call_forwarded` 审计事件。客户端会执行该工具或返回自己的错误。
+
+thinking 签名是网关回放 token 时不放行，即实际 display 为 `omitted` 的请求，包括强制省略
+策略。token 绑定的是原样输出，而 Claude Code 回放前会改写部分参数，例如把布尔字段的
+`"true"` 改成 `true`。出现这个故障的 Paseo 会话都没有发送 display，拿到的是原始签名，因此会
+放行。Claude Code 2.1.333 的 print 模式（`claude -p`）发送 `display: "omitted"`，仍保持原来的
+失败行为。这类调用返回 `unknown_upstream_tool`；不符合 `[A-Za-z0-9_-]{1,128}`
+的名称、托管 `web_search` 名称，以及没有未加载声明的请求也一样。`tool_choice: none`
+下的任何调用返回 `upstream_tool_choice_violation`，参数不是对象时返回
+`upstream_tool_schema_violation`。
+
+Opus 5.5 基础模型支持系统消息重复显式的顶层 `output_config.effort`，请求需携带
+`per-turn-control-2026-07-01` 或 `mid-conversation-output-config-2026-07-01` beta。
+系统文本保留原来的位置。不同的 effort 或额外的消息级控制项返回 `unsupported_message_field`。
+
+[离线客户端探针](../../scripts/probe-claude-deferred-tools.mjs) 接受 `--binary`、`--claude`
+及可选的 `--launcher`。它用临时回环端口、合成 MCP 目录和指定的只读角色运行候选版，
+验证真实 `/compact` 后的恢复。探针还会在网关入口复造旧会话的全量工具历史，验证客户端重发完整声明。
+探针还让新客户端执行一次对从未声明工具的直接调用。
 
 适配器接受 Claude Code 2.1.270 中已经观察到的请求形态：
 

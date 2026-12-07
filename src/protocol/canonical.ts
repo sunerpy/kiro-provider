@@ -44,8 +44,14 @@ export interface CanonicalToolUsePart extends CanonicalSource {
 export interface CanonicalToolResultPart extends CanonicalSource {
   readonly type: "tool_result";
   readonly toolCallId: string;
-  readonly content: readonly CanonicalTextPart[];
+  readonly content: readonly (CanonicalTextPart | CanonicalToolReference)[];
   readonly isError: boolean;
+}
+
+/** A typed reference returned by a client-executed Anthropic tool search. */
+export interface CanonicalToolReference extends CanonicalSource {
+  readonly type: "tool_reference";
+  readonly toolName: string;
 }
 
 export type CanonicalContentPart =
@@ -148,6 +154,15 @@ export interface CanonicalRequest {
   readonly stream: boolean;
   readonly messages: readonly CanonicalMessage[];
   readonly tools: readonly CanonicalToolDeclaration[];
+  /**
+   * Client declarations withheld until discovery (Anthropic `defer_loading`
+   * with no `tool_reference` yet). They are never projected upstream, but a
+   * call by exact name can use its current declaration and input schema for
+   * validation before the gateway publishes the call to the client. While any
+   * are withheld the client may also hold tools it did not declare, so a
+   * well-formed call to an undeclared name is published unvalidated.
+   */
+  readonly deferredTools?: readonly CanonicalToolDeclaration[];
   readonly toolChoice: "auto" | "none";
   readonly parallelToolCalls?: boolean;
   readonly reasoningEffort?: "low" | "medium" | "high" | "xhigh" | "max";

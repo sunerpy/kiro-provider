@@ -100,7 +100,9 @@ function tallyContentPart(
       if (typeof part.toolCallId !== "string" || !knownCallIds.has(part.toolCallId)) {
         tally.orphanResults += 1;
       }
-      for (const inner of asArray(part.content)) tally.textChars += textLength(inner?.text);
+      for (const inner of asArray(part.content)) {
+        if (inner?.type === "text") tally.textChars += textLength(inner.text);
+      }
       return;
     default:
       return;

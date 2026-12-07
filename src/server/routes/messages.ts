@@ -145,8 +145,10 @@ async function structuredOutputPipelineFailure(
   return undefined;
 }
 
-function estimateInputTokens(value: unknown): number {
-  return Math.max(1, estimateTokens(JSON.stringify(value)));
+/** Estimates what the model sees; withheld deferred declarations are not part of it. */
+function estimateInputTokens(body: { readonly deferredTools?: unknown }): number {
+  const { deferredTools: _withheld, ...visible } = body;
+  return Math.max(1, estimateTokens(JSON.stringify(visible)));
 }
 
 function claudeCodeIdentityHeader(
@@ -193,6 +195,7 @@ export async function handleMessages(
     bodyResult.value,
     {
       requireMaxTokens: true,
+      anthropicBeta: request.headers.get("anthropic-beta"),
       thinkingDisplayMode: config.anthropic_thinking_display_mode,
       ...(unsupportedOutputTokenLimitMode(request) !== undefined
         ? { unsupportedOutputTokenLimitMode: "advisory" as const }
@@ -219,6 +222,7 @@ export async function handleMessages(
     claudeCodeIdentityHeader(request, "x-claude-code-agent-id"),
   );
   let compatibility: AnthropicCompatibilityOptions = {
+    clientToolSearch: adapted.value.clientToolSearch,
     ...(adapted.value.thinkingDisplayMode !== undefined
       ? { thinkingDisplayMode: adapted.value.thinkingDisplayMode }
       : {}),
@@ -526,9 +530,10 @@ export async function handleMessageTokenCount(
     if (!bodyResult.ok) return bodyResult.response;
     const adapted = adaptAnthropicMessagesRequest(
       bodyResult.value,
-      unsupportedOutputTokenLimitMode(request) === "advisory"
-        ? { unsupportedOutputTokenLimitMode: "advisory" }
-        : {},
+      {
+        anthropicBeta: request.headers.get("anthropic-beta"),
+        unsupportedOutputTokenLimitMode: unsupportedOutputTokenLimitMode(request),
+      },
       config.protocol_projection_mode,
     );
     if (!adapted.ok) {
@@ -590,6 +595,9 @@ export async function handleMessageTokenCount(
       {
         headers: {
           "x-kiro-token-count-mode": "estimate",
+          ...(adapted.value.clientToolSearch
+            ? { "x-kiro-tool-search-mode": "client-references" }
+            : {}),
           ...(adapted.value.cacheControlCount > 0
             ? { "x-kiro-prompt-cache-mode": config.kiro_prompt_cache_mode }
             : {}),
