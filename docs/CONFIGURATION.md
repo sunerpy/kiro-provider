@@ -171,6 +171,12 @@ current commercial profile control planes in `us-east-1` and `eu-central-1`;
 `oidcRegion` keeps the token issuer region while `region` comes from the selected
 profile ARN. Discovery or an invalid explicit ARN fails closed before the
 database is opened and never falls back to the Builder ID service profile.
+Instances addressed by a bare portal URL
+(`https://ssoins-….<region>.portal.amazonaws.com`,
+`https://ssoins-….portal.<region>.app.aws`) or an
+`identitycenter.amazonaws.com` URL do not take a `/start` suffix — those
+forms are passed to device authorisation unchanged, and a supplied trailing
+`/start` is stripped.
 
 If the later usage lookup fails (for
 example, offline), the row is stored with the placeholder
