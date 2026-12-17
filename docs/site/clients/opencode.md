@@ -80,6 +80,59 @@ OpenCode can also reach the gateway with `@ai-sdk/openai` at the same `baseURL`.
 does not. Through that package OpenCode sends `max_output_tokens` on every request, and the advisory header applies to
 Messages only, so a GPT-5.6 request fails with `unsupported_output_token_limit`. The Messages setup above covers both.
 
+## OpenCode V2
+
+OpenCode V2 uses a native `providers` shape instead of the `provider`/`npm`/`options` form above. The equivalent
+configuration uses the built-in Anthropic package:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "kiro-provider": {
+      "name": "kiro-provider",
+      "env": ["KIRO_GATEWAY_API_KEY"],
+      "package": "@opencode/ai/providers/anthropic",
+      "settings": {
+        "baseURL": "http://127.0.0.1:8787/v1",
+        "apiKey": "{env:KIRO_GATEWAY_API_KEY}"
+      },
+      "headers": {
+        "x-kiro-output-token-limit-mode": "advisory"
+      },
+      "models": {
+        "claude-opus-5-5": {
+          "name": "Claude Opus 5.5",
+          "limit": { "context": 1000000, "output": 64000 },
+          "compatibility": { "supportsThinkingBlockBinding": false }
+        },
+        "gpt-5.6-sol": {
+          "name": "GPT-5.6 Sol",
+          "limit": { "context": 986000, "output": 64000 },
+          "compatibility": { "supportsThinkingBlockBinding": false }
+        }
+      }
+    }
+  }
+}
+```
+
+Two V2 differences matter:
+
+- Set `compatibility.supportsThinkingBlockBinding: false` on each model. V2 enables thinking-block binding for
+  Claude 5.1-and-later model IDs by default, and kiro-provider rejects the resulting `thinking.block_binding`
+  request field (`Invalid request: thinking.block_binding is not supported`).
+- `{env:KIRO_GATEWAY_API_KEY}` is read by the OpenCode **server** process, so the key must be in that process's
+  environment (for the shared background service, `opencode service set env KIRO_GATEWAY_API_KEY <key>`), not only in
+  the shell that launched a TUI client.
+
+## Switching providers mid-session
+
+Signed thinking blocks are provider-specific. When you switch an existing session's model between kiro-provider and
+another provider, start a new session instead of continuing the old one: replaying another provider's history through
+Kiro can fail with `api_error: Upstream returned invalid reasoning metadata`. The same applies in reverse when
+switching away from kiro-provider.
+
 ## Accounts from opencode-kiro-auth
 
 If you have been using Kiro in OpenCode through the `opencode-kiro-auth` plugin, copy those accounts into kiro-provider
