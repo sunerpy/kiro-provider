@@ -688,6 +688,58 @@ describe("runLogin fresh login de-duplication", () => {
     expect(matching.inserted[0]?.id).toBe("existing-id");
   });
 
+  test.each([
+    [
+      "https://ssoins-0123456789abcdef.eu-central-1.portal.amazonaws.com",
+      "https://ssoins-0123456789abcdef.eu-central-1.portal.amazonaws.com",
+    ],
+    [
+      "https://ssoins-0123456789abcdef.eu-central-1.portal.amazonaws.com/start",
+      "https://ssoins-0123456789abcdef.eu-central-1.portal.amazonaws.com",
+    ],
+    [
+      "https://identitycenter.amazonaws.com/ssoins-0123456789abcdef",
+      "https://identitycenter.amazonaws.com/ssoins-0123456789abcdef",
+    ],
+    ["https://acme.awsapps.com", "https://acme.awsapps.com/start"],
+  ])("normalizes start URL %j to %j before device authorization", async (input, expected) => {
+    const harness = createHarness(
+      [],
+      async () => ({
+        email: "dev@example.com",
+        usedCount: 1,
+        limitCount: 100,
+        overageCount: 0,
+      }),
+      "fresh-client",
+      [{ arn: PROFILE_ARN, profileName: "Primary", startUrl: expected, status: "ACTIVE" }],
+    );
+    const seen: string[] = [];
+    const harnessAuthorize = harness.deps.authorize;
+    const deps: LoginDependencies = {
+      ...harness.deps,
+      authorize: async (region, startUrl) => {
+        seen.push(startUrl ?? "");
+        // Mirror the probed SSO OIDC behaviour: bare portal and
+        // identitycenter start URLs are accepted, a "/start" suffix on
+        // them is rejected with "Invalid start url provided".
+        if (
+          startUrl?.endsWith("/start") &&
+          !(startUrl.includes(".awsapps.com") || startUrl.includes("view.awsapps.com"))
+        ) {
+          throw new Error("Device authorization failed: 400 Invalid start url provided");
+        }
+        if (!harnessAuthorize) throw new Error("harness authorize missing");
+        return harnessAuthorize(region, startUrl);
+      },
+    };
+
+    await runLogin(config, { startUrl: input }, deps);
+
+    expect(seen).toEqual([expected]);
+    expect(harness.inserted[0]?.startUrl).toBe(expected);
+  });
+
   test("never merges rows when the identity could not be verified", async () => {
     const placeholderRow = stored({
       id: "placeholder-row",
