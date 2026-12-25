@@ -199,7 +199,7 @@ then uses the established CodeWhisperer/Kiro stream pipeline. It preserves:
 - recovery of legacy Claude Code turns containing multiple distinct empty direct `thinking` blocks by omitting all ambiguous replay envelopes while preserving visible assistant/tool history; the compatibility loss is explicit in `x-kiro-reasoning-replay-mode: conflict-omitted` and a sanitized audit event.
 - complete Messages tool history when the current client withdraws a tool such as `TaskOutput`. Historical declarations do not authorize new output: the current `tools` and schemas alone determine which calls the provider accepts.
 
-For Fable 5.1 and Opus 5.5 Messages with enabled thinking and effective
+For Fable 5.1, Fable 5.2 and Opus 5.5 Messages with enabled thinking and effective
 `display: omitted`, an upstream prefix containing distinct signature-only
 reasoning events can be omitted in full. The provider inspects the entire prefix before `message_start`,
 within 128 events and 1 MiB, then continues the original generation without
@@ -211,6 +211,8 @@ direction, counts and byte length, never signatures or their hashes. A transport
 failure before any raw upstream frame has no acceptance evidence and may consume
 a bounded `stream_max_attempts` replacement. Once any raw frame arrives, the
 generation remains non-replayable even if prefix inspection has not finished.
+
+On Fable 5.2 and Opus 5.5, Kiro can begin with a standalone reasoning event containing only `text: ""`. These leading progress events count toward both limits and count as upstream activity. On recovery the audit includes their count in `leading_empty_text_event_count`. An unsigned event inside the signed sequence still invalidates a conflict. On Fable 5.2 only, a prefix that reaches either limit before any conflict is observed continues on the ordinary strict signature path instead of failing; a conflict found after that point still fails, and a committed stream ends with an SSE error.
 
 Identical duplicate signatures retain their normal replay behavior. Non-empty,
 redacted, mixed, oversized or late conflicts remain fatal, as do conflicts for

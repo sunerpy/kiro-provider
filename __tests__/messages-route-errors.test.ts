@@ -239,12 +239,23 @@ describe("Anthropic pipeline error translation", () => {
       openAiError(503, "no accounts", "service_unavailable", "no_accounts"),
     );
     const opaque = await translatePipelineError(new Response("not json", { status: 502 }));
+    const transport = await translatePipelineError(
+      openAiError(
+        502,
+        "Kiro emitted conflicting reasoning signatures",
+        "api_error",
+        "upstream_stream_error",
+      ),
+    );
 
     expect(invalid.status).toBe(400);
     expect(await invalid.json()).toMatchObject({ error: { type: "invalid_request_error" } });
     expect(overloaded.status).toBe(503);
     expect(await overloaded.json()).toMatchObject({ error: { type: "overloaded_error" } });
     expect(opaque.status).toBe(502);
+    for (const response of [overloaded, opaque, transport]) {
+      expect(response.headers.get("x-should-retry")).toBeNull();
+    }
     expect(await opaque.json()).toMatchObject({
       error: { type: "api_error", message: "Upstream request failed with HTTP 502" },
     });

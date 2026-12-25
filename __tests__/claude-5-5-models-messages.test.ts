@@ -4,7 +4,11 @@ import type { SdkStreamEvent } from "../src/kiro/transform/streaming/sdk-stream-
 import { ReasoningReplayStore } from "../src/reasoning/replay-store.js";
 import { AccountsDatabase } from "../src/storage/accounts-db.js";
 import { captureAuditEvents } from "./audit-test-helpers.js";
-import { MESSAGES_FIXTURE_KEY, messagesFixture } from "./messages-regression-helpers.js";
+import {
+  MESSAGES_FIXTURE_KEY,
+  messagesFixture,
+  messagesSseEvents,
+} from "./messages-regression-helpers.js";
 
 // Wire ids, effort enum, display controls and max_tokens acceptance come from
 // docs/audits/claude-5-5-models-catalog-probe-2026-11-26.zh.md.
@@ -132,11 +136,15 @@ describe("Claude Fable 5.2, Sonnet 5.5 and Haiku 5.5 over Messages", () => {
       expect(audit.events("anthropic_thinking_display_overridden")).toHaveLength(0);
     });
 
-    test(`keeps conflicting empty signed prefixes fatal for ${wire}`, async () => {
-      // The bounded omission recovery is validated only for Fable 5.1 and Opus 5.5.
+    test(`rejects an ineligible conflicting prefix for ${wire}`, async () => {
       const f = fixture(
         [
-          { reasoningContentEvent: { text: "", signature: "fixture-conflict-a" } },
+          {
+            reasoningContentEvent: {
+              text: model === "claude-fable-5-2" ? "private reasoning" : "",
+              signature: "fixture-conflict-a",
+            },
+          },
           { reasoningContentEvent: { signature: "fixture-conflict-b" } },
           { assistantResponseEvent: { content: "MUST_NOT_PUBLISH" } },
         ],
@@ -152,12 +160,216 @@ describe("Claude Fable 5.2, Sonnet 5.5 and Haiku 5.5 over Messages", () => {
 
       expect(response.status).toBe(502);
       const text = await response.text();
-      expect(text).toContain("conflicting reasoning signatures");
+      expect(text).toContain("conflicting reasoning");
+      expect(text).not.toContain("private reasoning");
       expect(text).not.toContain("MUST_NOT_PUBLISH");
       expect(response.headers.get("x-kiro-reasoning-replay-mode")).toBeNull();
       expect(audit.events("anthropic_output_reasoning_conflict_omitted")).toHaveLength(0);
     });
   }
+
+  test.each(
+    [
+      ...["low", "medium", "high", "xhigh", "max"].map((effort) => ({
+        model: "claude-fable-5-2",
+        effort,
+        progressFrames: 0,
+      })),
+      { model: "claude-opus-5-5", effort: "xhigh", progressFrames: 1 },
+      { model: "claude-fable-5-2", effort: "xhigh", progressFrames: 3 },
+    ].flatMap((row) => [true, false].map((stream) => ({ ...row, stream }))),
+  )(
+    "continues a signed $model tool history across $progressFrames leading empty text frames and a conflict ($effort, stream=$stream)",
+    async ({ model, effort, progressFrames, stream }) => {
+      const tool = {
+        name: "read_fixture",
+        description: "Read the synthetic fixture.",
+        input_schema: { type: "object", properties: {} },
+      };
+      const events: SdkStreamEvent[] = [
+        { reasoningContentEvent: { signature } },
+        { toolUseEvent: { toolUseId: "fixture-read", name: tool.name, input: "{}", stop: true } },
+      ];
+      const f = fixture(events, { anthropic_thinking_display_mode: "omitted" });
+      const request = {
+        model,
+        thinking: { type: "adaptive" },
+        output_config: { effort },
+        tools: [tool],
+      };
+      const reminders = progressFrames
+        ? [{ role: "system", content: "Synthetic tool-turn reminder." }]
+        : [];
+      const initial = [...messages, ...reminders];
+      const previous = await f.request({ ...request, messages: initial });
+      expect(previous.status).toBe(200);
+      const { content } = (await previous.json()) as { content: Array<Record<string, unknown>> };
+      expect(content.at(-1)).toMatchObject({ type: "tool_use", id: "fixture-read" });
+      events.splice(
+        0,
+        events.length,
+        ...Array.from({ length: progressFrames }, () => ({ reasoningContentEvent: { text: "" } })),
+        { reasoningContentEvent: { signature: "fixture-current-first" } },
+        { reasoningContentEvent: { text: "", signature: "fixture-current-second" } },
+        { assistantResponseEvent: { content: "CONTINUED" } },
+        { toolUseEvent: { toolUseId: "fixture-next", name: tool.name, input: "{}", stop: true } },
+      );
+      const history = [
+        ...initial,
+        { role: "assistant", content },
+        {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: "fixture-read", content: "42" }],
+        },
+        ...reminders,
+      ];
+      const response = await f.request({
+        ...request,
+        stream,
+        messages: history,
+      });
+      const body = await response.text();
+      expect(f.inputs).toHaveLength(2);
+      expect(f.inputs[1]?.additionalModelRequestFields).toMatchObject({
+        thinking: { type: "adaptive", display: "omitted" },
+        output_config: { effort },
+      });
+      expect(
+        f.inputs[1]?.conversationState?.currentMessage?.userInputMessage?.userInputMessageContext
+          ?.toolResults,
+      ).toEqual([{ toolUseId: "fixture-read", content: [{ text: "42" }], status: "success" }]);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-kiro-reasoning-replay-mode")).toBe("conflict-omitted");
+      expect(response.headers.get("x-kiro-thinking-display-mode")).toBeNull();
+      for (const value of ["fixture-current-first", "fixture-current-second", "kr2_"]) {
+        expect(body).not.toContain(value);
+        expect(JSON.stringify(audit.events())).not.toContain(value);
+      }
+      expect(body).not.toContain('"thinking"');
+      expect(audit.events("anthropic_output_reasoning_conflict_omitted")).toMatchObject([
+        {
+          model: request.model,
+          direction: "output",
+          reasoning_event_count: 2 + progressFrames,
+          prefix_event_count: 2 + progressFrames,
+          ...(progressFrames ? { leading_empty_text_event_count: progressFrames } : {}),
+        },
+      ]);
+      const nextContent = [
+        { type: "text", text: "CONTINUED" },
+        { type: "tool_use", id: "fixture-next", name: tool.name, input: {} },
+      ];
+      if (stream) {
+        const sse = messagesSseEvents(body);
+        expect(
+          sse.filter((e) => e.type === "content_block_start").map((e) => e.content_block),
+        ).toEqual([{ type: "text", text: "" }, nextContent[1]]);
+        expect(sse.filter((e) => e.type === "content_block_delta").map((e) => e.delta)).toEqual([
+          { type: "text_delta", text: "CONTINUED" },
+          { type: "input_json_delta", partial_json: "{}" },
+        ]);
+        expect(sse.at(-1)?.type).toBe("message_stop");
+        expect(sse.some((e) => e.type === "error")).toBe(false);
+      } else {
+        expect(JSON.parse(body)).toMatchObject({ stop_reason: "tool_use", content: nextContent });
+      }
+      events.splice(0, events.length, { assistantResponseEvent: { content: "RESULT_OK" } });
+      const continued = await f.request({
+        ...request,
+        messages: [
+          ...history,
+          { role: "assistant", content: nextContent },
+          {
+            role: "user",
+            content: [{ type: "tool_result", tool_use_id: "fixture-next", content: "17" }],
+          },
+        ],
+      });
+      expect(continued.status).toBe(200);
+      expect(await continued.text()).toContain("RESULT_OK");
+      expect(continued.headers.get("x-kiro-reasoning-replay-mode")).toBeNull();
+      expect(f.inputs).toHaveLength(3);
+      const state = f.inputs[2]?.conversationState;
+      expect(state?.history?.at(-1)?.assistantResponseMessage).toMatchObject({
+        content: "CONTINUED",
+        toolUses: [{ toolUseId: "fixture-next", name: tool.name, input: {} }],
+      });
+      expect(state?.history?.at(-1)?.assistantResponseMessage?.reasoningContent).toBeUndefined();
+      expect(
+        state?.history?.some(
+          (m) =>
+            m.assistantResponseMessage?.reasoningContent?.reasoningText?.signature === signature,
+        ),
+      ).toBe(true);
+      expect(state?.currentMessage?.userInputMessage?.userInputMessageContext?.toolResults).toEqual(
+        [{ toolUseId: "fixture-next", content: [{ text: "17" }], status: "success" }],
+      );
+      expect(f.state.iteratorClosed).toBe(3);
+    },
+  );
+
+  test.each([true, false].flatMap((stream) => [0, 1].map((progress) => ({ stream, progress }))))(
+    "preserves duplicate Fable 5.2 signatures for replay (stream=$stream, progress=$progress)",
+    async ({ stream, progress }) => {
+      const signed = { reasoningContentEvent: { signature } };
+      const f = fixture([
+        ...Array.from({ length: progress }, () => ({ reasoningContentEvent: { text: "" } })),
+        signed,
+        signed,
+        { assistantResponseEvent: { content: "DUPLICATE_OK" } },
+      ]);
+      const response = await f.request({
+        model: "claude-fable-5-2",
+        thinking: { type: "adaptive", display: "omitted" },
+        stream,
+        messages,
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-kiro-reasoning-replay-mode")).toBeNull();
+      const body = await response.text();
+      expect(body).toContain("kr2_");
+      expect(body).toContain("DUPLICATE_OK");
+      expect(f.inputs).toHaveLength(1);
+    },
+  );
+
+  test.each([true, false])(
+    "preserves strict Fable 5.2 summarized conflicts (stream=%s)",
+    async (stream) => {
+      const f = fixture(
+        [
+          { reasoningContentEvent: { signature } },
+          { reasoningContentEvent: { signature: "fixture-other" } },
+          { assistantResponseEvent: { content: "MUST_NOT_PUBLISH" } },
+        ],
+        { anthropic_thinking_display_mode: "omitted" },
+      );
+      const response = await f.request({
+        model: "claude-fable-5-2",
+        thinking: { type: "adaptive", display: "summarized" },
+        stream,
+        messages,
+      });
+      const body = await response.text();
+      expect(response.status).toBe(stream ? 200 : 502);
+      expect(response.headers.get("x-kiro-reasoning-replay-mode")).toBeNull();
+      expect(response.headers.get("x-kiro-thinking-display-mode")).toBeNull();
+      expect(body).not.toContain("MUST_NOT_PUBLISH");
+      if (stream) {
+        expect(messagesSseEvents(body).at(-1)).toMatchObject({
+          type: "error",
+          error: { type: "api_error", message: "Upstream returned invalid reasoning metadata" },
+        });
+        expect(body).not.toContain("event: message_stop");
+      } else {
+        expect(JSON.parse(body).error).toMatchObject({
+          type: "api_error",
+          message: "Kiro emitted conflicting reasoning signatures",
+        });
+      }
+      expect(f.inputs).toHaveLength(1);
+    },
+  );
 
   test("projects an explicit thinking disable only to the schema that declares it", async () => {
     for (const [model, thinking] of [

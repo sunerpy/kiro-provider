@@ -123,6 +123,10 @@ export async function translatePipelineError(response: Response): Promise<Respon
       : anthropicError(response.status, message, pipelineErrorType(response.status));
   const retryAfter = response.headers.get("Retry-After");
   if (retryAfter !== null) translated.headers.set("Retry-After", retryAfter);
+  // Claude Code retries generic 5xx responses, including paid tool continuations.
+  if (response.status === 502 && code === "invalid_upstream_reasoning") {
+    translated.headers.set("x-should-retry", "false");
+  }
   return translated;
 }
 

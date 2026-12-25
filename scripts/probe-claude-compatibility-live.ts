@@ -2,6 +2,8 @@
  * Bounded packaged-binary Kiro probe with one read-only production account snapshot.
  * bun scripts/probe-claude-compatibility-live.ts --confirm --binary /private/candidate \
  *   --out /private/evidence.json [--accounts-db /private/accounts.db] [--keep-server]
+ *   [--fable-tool-continuation [--effort xhigh|max|high|medium|low]]
+ *   [--leading-empty-prefix --model claude-opus-5-5|claude-fable-5-2 --effort xhigh]
  * Retained state is private; refresh credentials never enter the snapshot.
  */
 import { Database } from "bun:sqlite";
@@ -36,6 +38,8 @@ type Result = {
   bytes: number;
   errorType: string | null;
   thinkingDisplayMode?: string | null;
+  replayMode?: string | null;
+  leadingEmptyTextEvents?: number;
 };
 type Row = { case: string; ok: boolean; [key: string]: unknown };
 
@@ -211,6 +215,18 @@ async function main(): Promise<void> {
   requireCondition(process.argv.includes("--confirm"), "confirmation_required");
   const binary = option("--binary");
   const output = option("--out");
+  const progressProbe = process.argv.includes("--leading-empty-prefix");
+  const toolContinuation = progressProbe || process.argv.includes("--fable-tool-continuation");
+  const toolModel = progressProbe ? (option("--model") ?? "claude-opus-5-5") : "claude-fable-5-2";
+  requireCondition(
+    ["claude-opus-5-5", "claude-fable-5-2"].includes(toolModel),
+    "invalid_probe_model",
+  );
+  const toolEffort = option("--effort") ?? "xhigh";
+  requireCondition(
+    ["low", "medium", "high", "xhigh", "max"].includes(toolEffort),
+    "invalid_effort",
+  );
   const displayMode = option("--thinking-display-mode") ?? "preserve";
   requireCondition(
     displayMode === "preserve" || displayMode === "omitted",
@@ -285,8 +301,8 @@ async function main(): Promise<void> {
       stream_max_attempts: 1,
       rate_limit_max_retries: 0,
       retry_empty_completion: false,
-      request_timeout_ms: 240_000,
-      stream_idle_timeout_ms: 120_000,
+      request_timeout_ms: toolContinuation ? 900_000 : 240_000,
+      stream_idle_timeout_ms: toolContinuation ? 300_000 : 120_000,
       token_expiry_buffer_ms: 60_000,
       log_level: "warn",
       instance_lock_path: join(target, "instance.lock"),
@@ -340,7 +356,7 @@ async function main(): Promise<void> {
           proxy_enabled: true,
           generation_request_count: rows.length,
           rows,
-          pass: rows.length === 4 && rows.every((row) => row.ok),
+          pass: rows.length === (toolContinuation ? 3 : 4) && rows.every((row) => row.ok),
         },
         null,
         2,
@@ -384,12 +400,23 @@ async function main(): Promise<void> {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-api-key": key },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(250_000),
+        signal: AbortSignal.timeout(config.request_timeout_ms + 10_000),
       });
-      return {
-        ...parseResult(response.status, await response.text(), body.stream === true),
-        thinkingDisplayMode: response.headers.get("x-kiro-thinking-display-mode"),
-      };
+      const result = parseResult(response.status, await response.text(), body.stream === true);
+      result.thinkingDisplayMode = response.headers.get("x-kiro-thinking-display-mode");
+      result.replayMode = response.headers.get("x-kiro-reasoning-replay-mode");
+      if (progressProbe && result.replayMode === "conflict-omitted") {
+        const requestId = response.headers.get("x-request-id");
+        for (const line of readFileSync(logPath, "utf8").split("\n")) {
+          if (!line.includes('"event":"anthropic_output_reasoning_conflict_omitted"')) continue;
+          const row = JSON.parse(line);
+          if (requestId && row.request_id === requestId && row.model === toolModel) {
+            result.leadingEmptyTextEvents = row.leading_empty_text_event_count ?? 0;
+            break;
+          }
+        }
+      }
+      return result;
     };
     const run = async (
       name: string,
@@ -405,6 +432,8 @@ async function main(): Promise<void> {
         stream: body.stream === true,
         duration_ms: Math.round(performance.now() - start),
         thinking_display_mode: result.thinkingDisplayMode ?? null,
+        ...(toolContinuation ? { replay_mode: result.replayMode ?? null } : {}),
+        ...(progressProbe ? { leading_empty_text_events: result.leadingEmptyTextEvents ?? 0 } : {}),
         ...summary(result),
       });
       report();
@@ -413,6 +442,118 @@ async function main(): Promise<void> {
       );
       return result;
     };
+    if (toolContinuation) {
+      // Both tool calls come from Kiro. Replay the public blocks exactly as
+      // received and require a natural conflict on the second call.
+      const body = {
+        model: toolModel,
+        ...(progressProbe
+          ? { system: "Use the supplied synthetic dataset to complete the requested calculation." }
+          : {}),
+        thinking: { type: "adaptive" },
+        output_config: { effort: toolEffort },
+        max_tokens: 128_000,
+        tools: [
+          {
+            name: "fixture_read",
+            description: "Read the requested value from a synthetic dataset.",
+            input_schema: {
+              type: "object",
+              properties: { index: { type: "integer" } },
+              required: ["index"],
+            },
+          },
+        ],
+      };
+      const messages: Json[] = [
+        {
+          role: "user",
+          content:
+            "The first index is the smallest positive integer with remainders 5 mod 17, 7 mod 19, 11 mod 23, and 13 mod 29. Calculate and verify each remainder, then call fixture_read with that index. Its result gives a new problem for the second index. Solve and verify that one before the second tool call. After the second read, reply with only the retrieved value.",
+        },
+      ];
+      const marker = `FIXTURE_${randomBytes(8).toString("hex")}`;
+      // Claude Code's incident request ended with a system message after the tool
+      // results. Keep this ordering from the first turn so signed history is stable.
+      const reminder = { role: "system", content: "Continue the current synthetic task." };
+      if (progressProbe) messages.push(reminder);
+      const secondIndex = progressProbe ? 81025693871 : 57230;
+      const secondPuzzle = progressProbe
+        ? "Find the smallest nonnegative solution of x mod 17=9, 19=14, 23=6, 29=24, 31=11, 37=5, 41=36. Verify all residues. Then find the next larger solution having exactly five even decimal digits. Use that second solution as the next index."
+        : "The second index is the smallest positive integer with remainders 4 mod 13, 8 mod 17, 2 mod 19, and 6 mod 23.";
+      for (const index of [37133, secondIndex]) {
+        const first = index === 37133;
+        const toolTurn = await run(
+          first ? "signed-tool" : "second-tool",
+          { ...body, messages, stream: !first },
+          (r) => {
+            const calls = r.content.filter((b) => b.type === "tool_use");
+            const signed = r.content.some(
+              (b) =>
+                b.type === "thinking" &&
+                b.thinking === "" &&
+                typeof b.signature === "string" &&
+                b.signature.length > 0,
+            );
+            return (
+              r.status === 200 &&
+              !r.errorType &&
+              (first
+                ? signed
+                : r.replayMode === "conflict-omitted" &&
+                  (!progressProbe || (r.leadingEmptyTextEvents ?? 0) > 0) &&
+                  r.content.every((b) => b.type === "text" || b.type === "tool_use")) &&
+              calls.length === 1 &&
+              calls[0]?.name === "fixture_read" &&
+              record(calls[0].input) &&
+              calls[0].input.index === index
+            );
+          },
+        );
+        if (!first && toolTurn.status === 200 && !toolTurn.errorType) {
+          requireCondition(
+            toolTurn.replayMode === "conflict-omitted",
+            "natural_conflict_not_observed",
+          );
+        }
+        requireCondition(rows.at(-1)?.ok, "live_case_failed");
+        const call = toolTurn.content.find((b) => b.type === "tool_use");
+        messages.push(
+          { role: "assistant", content: toolTurn.content },
+          {
+            role: "user",
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: call?.id,
+                content: first ? secondPuzzle : marker,
+              },
+              ...(!first
+                ? [
+                    {
+                      type: "text",
+                      text: "Both reads are complete. Return the final tool value verbatim.",
+                    },
+                  ]
+                : []),
+            ],
+          },
+        );
+        if (progressProbe) messages.push(reminder);
+      }
+      await run(
+        "visible-only-tool-continuation",
+        { ...body, messages, stream: true },
+        (r) =>
+          r.status === 200 &&
+          !r.errorType &&
+          r.events.filter((t) => t === "message_stop").length === 1 &&
+          r.content.some((b) => b.type === "text" && String(b.text).includes(marker)) &&
+          !r.content.some((b) => b.type === "tool_use"),
+      );
+      requireCondition(rows.at(-1)?.ok, "live_case_failed");
+      return;
+    }
     const initial = {
       role: "user",
       content:
@@ -562,6 +703,9 @@ async function main(): Promise<void> {
 void main().catch((error) => {
   const codes = new Set([
     "confirmation_required",
+    "invalid_probe_model",
+    "invalid_effort",
+    "natural_conflict_not_observed",
     "invalid_thinking_display_mode",
     "binary_and_output_required",
     "no_fresh_healthy_account",

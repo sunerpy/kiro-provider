@@ -11,6 +11,15 @@ import { AccountsDatabase } from "../src/storage/accounts-db.ts";
 const index = process.argv.indexOf("--binary");
 const binary = index >= 0 ? process.argv[index + 1] : undefined;
 if (!binary) throw new Error("Usage: bun scripts/probe-opus-prefix.mjs --binary PATH");
+const modelIndex = process.argv.indexOf("--model");
+const model = modelIndex >= 0 ? process.argv[modelIndex + 1] : "claude-opus-5-5";
+if (!["claude-opus-5-5", "claude-fable-5-1", "claude-fable-5-2"].includes(model)) {
+  throw new Error("invalid_model");
+}
+const defaultFableDisplay = model === "claude-fable-5-2";
+const effortIndex = process.argv.indexOf("--effort");
+const effort = effortIndex >= 0 ? process.argv[effortIndex + 1] : "max";
+if (!["low", "medium", "high", "xhigh", "max"].includes(effort)) throw new Error("invalid_effort");
 const modeIndex = process.argv.indexOf("--thinking-display-mode");
 const displayMode = modeIndex >= 0 ? process.argv[modeIndex + 1] : "preserve";
 if (displayMode !== "preserve" && displayMode !== "omitted") throw new Error("invalid_thinking_display_mode");
@@ -37,6 +46,8 @@ const empty = [
 ];
 const marker = "OPUS_PREFIX_BINARY_OK";
 const text = ["assistantResponseEvent", { content: marker }];
+const progress = ["reasoningContentEvent", { text: "" }];
+const acceptsLeadingProgress = model !== "claude-fable-5-1";
 const cases = [
   {
     name: "empty-conflict-json",
@@ -51,6 +62,21 @@ const cases = [
     events: [...empty, text],
     status: 200,
     omitted: true,
+  },
+  ...[false, true].map((stream) => ({
+    name: `leading-empty-text-${stream ? "sse" : "json"}`,
+    stream,
+    events: [progress, progress, progress, ...empty, text],
+    status: acceptsLeadingProgress ? 200 : 502,
+    omitted: acceptsLeadingProgress,
+    leadingEmpty: 3,
+  })),
+  {
+    name: "interleaved-empty-text",
+    stream: true,
+    events: [empty[0], progress, empty[1], text],
+    status: 502,
+    omitted: false,
   },
   {
     name: "nonempty-conflict-json",
@@ -76,14 +102,14 @@ const cases = [
   },
 ];
 let calls = 0;
-let maxPreserved = true;
+let effortPreserved = true;
 let omittedForwarded = true;
 const upstream = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     const body = await req.json();
-    maxPreserved &&= body.additionalModelRequestFields?.output_config?.effort === "max";
+    effortPreserved &&= body.additionalModelRequestFields?.output_config?.effort === effort;
     omittedForwarded &&= body.additionalModelRequestFields?.thinking?.display === "omitted";
     const scenario = cases[calls++];
     if (!scenario) return new Response("fixture bound exceeded", { status: 429 });
@@ -168,11 +194,13 @@ try {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-api-key": "fixture-prefix-key" },
       body: JSON.stringify({
-        model: "claude-opus-5-5",
+        model,
         max_tokens: 1024,
         stream: scenario.stream,
-        thinking: { type: "adaptive", display: displayMode === "omitted" ? "summarized" : "omitted" },
-        output_config: { effort: "max" },
+        thinking: defaultFableDisplay
+          ? { type: "adaptive" }
+          : { type: "adaptive", display: displayMode === "omitted" ? "summarized" : "omitted" },
+        output_config: { effort },
         messages: [{ role: "user", content: "Return the synthetic fixture marker." }],
       }),
       signal: AbortSignal.timeout(20_000),
@@ -189,7 +217,10 @@ try {
       omitted === scenario.omitted &&
       outputSeen === scenario.omitted &&
       !leaked &&
-      forcedOmitted === (displayMode === "omitted") &&
+      forcedOmitted === (!defaultFableDisplay && displayMode === "omitted") &&
+      (scenario.status !== 502 ||
+        (response.headers.get("x-should-retry") === "false" &&
+          body.includes("conflicting reasoning"))) &&
       (!scenario.stream || !scenario.omitted || body.includes("event: message_stop"));
     results.push({
       case: scenario.name,
@@ -217,18 +248,28 @@ const auditRows = (await stderr).split("\n").flatMap((line) => {
 const audit = auditRows.filter(
   (row) => row.event === "anthropic_output_reasoning_conflict_omitted",
 );
-passed &&= calls === cases.length && maxPreserved && omittedForwarded && audit.length === 2;
+passed &&=
+  calls === cases.length &&
+  effortPreserved &&
+  omittedForwarded &&
+  audit.length === cases.filter((scenario) => scenario.omitted).length &&
+  audit.every((row, i) => row.model === model &&
+    (row.leading_empty_text_event_count ?? 0) === (cases.filter((scenario) => scenario.omitted)[i]?.leadingEmpty ?? 0));
 const evidence = {
   schemaVersion: 1,
   binarySha256: sha256,
+  model,
   thinkingDisplayPolicy: displayMode,
   liveUpstreamRequests: 0,
   syntheticUpstreamCalls: calls,
-  maxPreserved,
+  effort,
+  effortPreserved,
+  ...(effort === "max" ? { maxPreserved: effortPreserved } : {}),
   omittedForwarded,
   omissionAudits: audit.map((row) => ({
     model: row.model,
     reasoningEvents: row.reasoning_event_count,
+    leadingEmptyTextEvents: row.leading_empty_text_event_count ?? 0,
     prefixEvents: row.prefix_event_count,
     prefixBytes: row.prefix_bytes,
   })),

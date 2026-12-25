@@ -385,13 +385,20 @@ summarized cannot be represented by Kiro`；Provider 审计记录
 
 ### Fable 上游 reasoning 签名冲突
 
-Fable 5.1 或 Opus 5.5 启用 thinking 且实际 `display: omitted` 时，可以在发布任何
-输出之前，整组省略冲突的 signature-only 前缀；Fable 5.2 等更新的模型仍按错误处理。前缀限制为 128 个事件、1 MiB，不能含非空
+Fable 5.1、Fable 5.2 或 Opus 5.5 启用 thinking 且实际 `display: omitted` 时，可以在发布任何
+输出之前，整组省略冲突的 signature-only 前缀。前缀限制为 128 个事件、1 MiB，不能含非空
 reasoning 文本或 redacted payload。Provider 继续同一次上游请求，返回
 `x-kiro-reasoning-replay-mode: conflict-omitted` 和只含计数的
 `anthropic_output_reasoning_conflict_omitted` 审计，不捕获、存储或铸造该轮
 reasoning token。非空、混合、晚到或超限冲突继续拒绝。HTTP 头已提交后，错误
 通过 SSE error 终止流，不能再把 HTTP 状态改成 502。
+
+Opus 5.5 和 Fable 5.2 有时会在第一份签名前发送仅含 `{"text":""}` 的推理事件。旧版网关遇到后续冲突可能返回 `502 Kiro emitted conflicting reasoning outside the empty-signature prefix`。新版会识别这种前导帧，同时将它计入原有上限。空的 redacted 字段或签名之间的无签名事件仍会触发完整性检查。恢复时可通过 `leading_empty_text_event_count` 查看前导帧数量。[故障与回归验证记录](../audits/evidence/leading-empty-reasoning-2026-12-10.json)。
+
+Fable 5.2 可以在原会话接回工具结果，并保留所选的推理级别，包括 `xhigh` 和 `max`。
+达到预读上限时，如果尚未发现冲突，网关继续按常规路径逐事件校验。输出开始前发生的
+`invalid_upstream_reasoning` 502 带有 `x-should-retry: false`，避免重复已被上游接纳的生成。
+[查看 Fable 5.2 故障与修复验证记录](../audits/evidence/fable-5-2-prefix-2026-12-10.json)。
 
 ### Claude 升级后撤下 TaskOutput
 

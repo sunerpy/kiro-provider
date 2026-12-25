@@ -3082,6 +3082,7 @@ async function runStreamAttempt(
   );
   if (prefetch.kind === "failed") {
     if (captureOptions.prefetchOmittedReasoning && prepared.telemetry.rawEventSeen) {
+      options.diagnostics?.failure(prefetch.error, "upstream_stream");
       return {
         kind: "result",
         leaseTransferred: false,

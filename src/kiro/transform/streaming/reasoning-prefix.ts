@@ -1,9 +1,11 @@
+import type { ReasoningPrefixModel } from "../../models.js";
 import {
   isCompletionMetadataEvent,
   type NextSdkEvent,
   type SdkStreamEvent,
   SdkStreamProtocolError,
   SemanticStreamTruncationError,
+  sdkEventTypes,
 } from "./sdk-stream-runtime.js";
 
 export const REASONING_PREFIX_MAX_EVENTS = 128;
@@ -20,6 +22,7 @@ interface ReasoningPrefix {
   readonly aborted: boolean;
   readonly omitted: boolean;
   readonly reasoningEvents: number;
+  readonly leadingEmptyTextEvents: number;
   readonly prefixEvents: number;
   readonly prefixBytes: number;
 }
@@ -35,12 +38,15 @@ function invalidPrefix(message: string): never {
  */
 export async function readReasoningPrefix(
   read: () => Promise<NextSdkEvent>,
+  model: ReasoningPrefixModel,
 ): Promise<ReasoningPrefix> {
   let events: SdkStreamEvent[] = [];
   let signature: string | undefined;
   let omitted = false;
   let signatureOnly = true;
   let reasoningEvents = 0;
+  let leadingEmptyTextEvents = 0;
+  const allowLeadingEmptyText = model === "claude-opus-5-5" || model === "claude-fable-5-2";
   let prefixEvents = 0;
   let prefixBytes = 0;
   const result = (done = false, aborted = false): ReasoningPrefix => ({
@@ -49,9 +55,24 @@ export async function readReasoningPrefix(
     aborted,
     omitted,
     reasoningEvents,
+    leadingEmptyTextEvents,
     prefixEvents,
     prefixBytes,
   });
+  const budgetExceeded = (event: SdkStreamEvent, message: string): ReasoningPrefix => {
+    const current = event.reasoningContentEvent?.signature;
+    if (
+      model !== "claude-fable-5-2" ||
+      omitted ||
+      (signature && current && signature !== current)
+    ) {
+      invalidPrefix(message);
+    }
+    // Keep a large valid Fable 5.2 envelope on the ordinary strict path.
+    // Once prefetch ends, a later conflict can only fail the response.
+    events.push(event);
+    return result();
+  };
   while (true) {
     const next = await read();
     if (next.kind === "aborted") return result(false, true);
@@ -75,7 +96,7 @@ export async function readReasoningPrefix(
     }
     // Reserve the count before serializing an event, and the bytes before retaining it.
     if (++prefixEvents > REASONING_PREFIX_MAX_EVENTS) {
-      invalidPrefix("Kiro reasoning prefix exceeded its event budget");
+      return budgetExceeded(event, "Kiro reasoning prefix exceeded its event budget");
     }
     const material = event.reasoningContentEvent;
     const materialBytes =
@@ -85,21 +106,37 @@ export async function readReasoningPrefix(
       (typeof material?.text === "string" ? Buffer.byteLength(material.text, "utf8") : 0) +
       (material?.redactedContent?.byteLength ?? 0);
     if (materialBytes > REASONING_PREFIX_MAX_BYTES - prefixBytes) {
-      invalidPrefix("Kiro reasoning prefix exceeded its byte budget");
+      return budgetExceeded(event, "Kiro reasoning prefix exceeded its byte budget");
     }
     prefixBytes += Buffer.byteLength(JSON.stringify(event), "utf8");
     if (prefixBytes > REASONING_PREFIX_MAX_BYTES) {
-      invalidPrefix("Kiro reasoning prefix exceeded its byte budget");
+      return budgetExceeded(event, "Kiro reasoning prefix exceeded its byte budget");
     }
     const reasoning = event.reasoningContentEvent;
     if (reasoning !== undefined) {
+      // Kiro can send {text: ""} while thinking, before its first signature.
+      // It carries no replay material; raw activity and both budgets already include it.
+      if (
+        allowLeadingEmptyText &&
+        reasoningEvents === leadingEmptyTextEvents &&
+        reasoning.text === "" &&
+        Object.entries(reasoning).every(([key, value]) => key === "text" || value === undefined) &&
+        Object.entries(event).every(
+          ([key, value]) => key === "reasoningContentEvent" || value === undefined,
+        )
+      ) {
+        leadingEmptyTextEvents++;
+        reasoningEvents++;
+        continue;
+      }
       reasoningEvents++;
       const nextSignature = reasoning.signature;
       const hasSignature = typeof nextSignature === "string" && nextSignature.length > 0;
       signatureOnly &&=
         hasSignature &&
         (reasoning.text === undefined || reasoning.text === "") &&
-        reasoning.redactedContent === undefined;
+        reasoning.redactedContent === undefined &&
+        sdkEventTypes(event).length === 1;
       if (hasSignature && signature !== undefined && signature !== nextSignature) {
         omitted = true;
         signature = undefined;

@@ -466,9 +466,9 @@ Invalid signature in thinking block`.
 
 ### Fable conflicting upstream reasoning signatures
 
-Enabled Fable 5.1 or Opus 5.5 thinking with effective `display: omitted` can
+Enabled Fable 5.1, Fable 5.2 or Opus 5.5 thinking with effective `display: omitted` can
 safely omit the entire conflicting signature-only prefix before any output is
-published. Fable 5.2 and the other newer models keep such a conflict fatal. The
+published. The
 prefix is bounded to 128 events and 1 MiB and must contain no reasoning text or
 redacted payload. The provider continues the same upstream request, emits
 `x-kiro-reasoning-replay-mode: conflict-omitted` and a count-only
@@ -476,6 +476,10 @@ redacted payload. The provider continues the same upstream request, emits
 or mint a token for that reasoning. Non-empty, mixed, late or oversized
 conflicts remain fatal. After HTTP headers are committed, failure is an SSE
 error rather than a replacement HTTP 502.
+
+On Opus 5.5 and Fable 5.2, older builds can return `502 Kiro emitted conflicting reasoning outside the empty-signature prefix` when Kiro sends a standalone `{"text":""}` reasoning event before the first signature. The gateway now recognizes that leading frame and counts it against the same bounds. An empty redacted field or an unsigned event among the signatures still fails the integrity check. The recovery audit records `leading_empty_text_event_count` when present. [Incident and regression evidence](audits/evidence/leading-empty-reasoning-2026-12-10.json).
+
+A Fable 5.2 session can continue with its existing tool history and effort, including `xhigh` and `max`. A large Fable 5.2 prefix with no conflict observed at the lookahead limit returns to ordinary strict signature validation. A prepublication `invalid_upstream_reasoning` 502 carries `x-should-retry: false` to avoid repeating an accepted generation. See the [Fable 5.2 recovery evidence](audits/evidence/fable-5-2-prefix-2026-12-10.json).
 
 ### Claude upgrade withdraws `TaskOutput`
 
