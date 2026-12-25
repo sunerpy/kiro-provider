@@ -216,6 +216,149 @@ describe("Fable reasoning prefix boundaries", () => {
     expect(response.status).toBe(502);
     expect(await response.text()).not.toContain("MUST_NOT_ESCAPE");
   });
+
+  test("keeps a valid large Fable 5.2 signature intact beyond strict lookahead", async () => {
+    const signature = "x".repeat(1 << 20);
+    const fixture = messagesFixture([{ reasoningContentEvent: { signature } }, text]);
+    const response = await fixture.request({ ...request, model: "claude-fable-5-2" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-kiro-reasoning-replay-mode")).toBeNull();
+    const { content } = (await response.json()) as { content: Array<Record<string, unknown>> };
+    expect(content[0]?.signature === signature).toBe(true);
+    expect(content[1]?.text).toBe("BOUNDARY_OK");
+    expect(fixture.inputs).toHaveLength(1);
+  });
+
+  test("keeps a Fable 5.2 conflict fatal after strict lookahead has committed SSE", async () => {
+    const fixture = messagesFixture([
+      first,
+      ...Array.from({ length: 128 }, () => ({ contextUsageEvent: { contextUsagePercentage: 1 } })),
+      second,
+      text,
+    ]);
+    const response = await fixture.request({ ...request, model: "claude-fable-5-2", stream: true });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-kiro-reasoning-replay-mode")).toBeNull();
+    const body = await response.text();
+    expect(body).toContain("event: error");
+    expect(body).not.toContain("event: message_stop");
+    expect(body).not.toContain("BOUNDARY_OK");
+    expect(fixture.inputs).toHaveLength(1);
+  });
+
+  test.each([
+    {
+      name: "redacted",
+      events: [
+        first,
+        { reasoningContentEvent: { signature: "other", redactedContent: new Uint8Array(0) } },
+      ],
+    },
+    { name: "unsigned", events: [first, { reasoningContentEvent: {} }, second] },
+    {
+      name: "empty text between signatures",
+      events: [first, { reasoningContentEvent: { text: "" } }, second],
+    },
+    {
+      name: "empty text after conflict",
+      events: [first, second, { reasoningContentEvent: { text: "" } }],
+    },
+    { name: "fieldless leading event", events: [{ reasoningContentEvent: {} }, first, second] },
+    {
+      name: "explicit empty signature",
+      events: [{ reasoningContentEvent: { text: "", signature: "" } }, first, second],
+    },
+    {
+      name: "leading zero-byte redaction",
+      events: [
+        { reasoningContentEvent: { text: "", redactedContent: new Uint8Array(0) } },
+        first,
+        second,
+      ],
+    },
+    {
+      name: "leading whitespace",
+      events: [{ reasoningContentEvent: { text: " " } }, first, second],
+    },
+    {
+      name: "leading mixed event",
+      events: [{ reasoningContentEvent: { text: "" }, contextUsageEvent: {} }, first, second],
+    },
+    {
+      name: "unrecognized leading material",
+      events: [{ reasoningContentEvent: { text: "", extra: "MUST_NOT_ESCAPE" } }, first, second],
+    },
+    {
+      name: "oversized before a visible boundary",
+      events: [
+        first,
+        second,
+        { contextUsageEvent: { contextUsagePercentage: 1 } },
+        { reasoningContentEvent: { signature: "x".repeat(1 << 20) } },
+      ],
+    },
+    {
+      name: "distinct at the byte limit",
+      events: [first, { reasoningContentEvent: { signature: "x".repeat(1 << 20) } }],
+    },
+    {
+      name: "mixed with other payload",
+      events: [first, { ...second, contextUsageEvent: { contextUsagePercentage: 1 } }],
+    },
+  ])("rejects a Fable 5.2 $name conflict before SSE", async ({ events }) => {
+    const fixture = messagesFixture([...events, text]);
+    const response = await fixture.request({ ...request, model: "claude-fable-5-2", stream: true });
+    expect(response.status).toBe(502);
+    expect(response.headers.get("x-should-retry")).toBe("false");
+    expect(response.headers.get("x-kiro-reasoning-replay-mode")).toBeNull();
+    expect(await response.text()).not.toContain("BOUNDARY_OK");
+    expect(fixture.inputs).toHaveLength(1);
+  });
+
+  test.each([126, 127])(
+    "counts %i leading empty text events toward the Opus lookahead limit",
+    async (count) => {
+      const empty = { reasoningContentEvent: { text: "" } };
+      const fixture = messagesFixture([
+        ...Array.from({ length: count }, () => empty),
+        first,
+        second,
+        text,
+      ]);
+      const response = await fixture.request({
+        ...request,
+        model: "claude-opus-5-5",
+        stream: true,
+      });
+      const withinLimit = count + 2 <= 128;
+      expect(response.status).toBe(withinLimit ? 200 : 502);
+      expect(response.headers.get("x-kiro-reasoning-replay-mode")).toBe(
+        withinLimit ? "conflict-omitted" : null,
+      );
+      expect((await response.text()).includes("BOUNDARY_OK")).toBe(withinLimit);
+      expect(fixture.inputs).toHaveLength(1);
+      expect(fixture.state.iteratorClosed).toBe(1);
+    },
+  );
+
+  test.each([0, 1])(
+    "charges the leading empty text frame against the byte limit (extra=%i)",
+    async (extra) => {
+      const progress = { reasoningContentEvent: { text: "" } };
+      const overhead = [progress, first, { reasoningContentEvent: { signature: "" } }].reduce(
+        (sum, event) => sum + Buffer.byteLength(JSON.stringify(event)),
+        0,
+      );
+      const last = {
+        reasoningContentEvent: { signature: "x".repeat((1 << 20) - overhead + extra) },
+      };
+      const f = messagesFixture([progress, first, last, text]);
+      const response = await f.request({ ...request, model: "claude-opus-5-5", stream: true });
+      expect(response.status).toBe(extra === 0 ? 200 : 502);
+      expect((await response.text()).includes("BOUNDARY_OK")).toBe(extra === 0);
+      expect(f.inputs).toHaveLength(1);
+    },
+  );
 });
 
 describe("trusted omission output contract", () => {

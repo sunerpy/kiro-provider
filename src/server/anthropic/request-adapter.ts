@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { assertKimiReasoningEffort, supportsAdaptiveThinkingDisplay } from "../../kiro/effort.js";
 import {
-  isKimiK3Model,
-  resolveModelVariant,
-  supportsReasoningPrefixOmission,
-} from "../../kiro/models.js";
+  assertKimiReasoningEffort,
+  supportsAdaptiveThinkingDisplay,
+  supportsForcedOmittedThinkingDisplay,
+} from "../../kiro/effort.js";
+import { isKimiK3Model, resolveModelVariant } from "../../kiro/models.js";
 import {
   resolveOutputTokenLimit,
   supportsAdvisoryOutputTokenLimit,
@@ -1987,7 +1987,7 @@ export function adaptAnthropicMessagesRequest(
     options.thinkingDisplayMode === "omitted" &&
     thinkingEnabled &&
     request.thinking?.display === "summarized" &&
-    supportsReasoningPrefixOmission(request.model);
+    supportsForcedOmittedThinkingDisplay(resolveModelVariant(request.model).wireId);
   const thinkingDisplay = forcedOmitted
     ? ("omitted" as const)
     : request.thinking?.display === "summarized"

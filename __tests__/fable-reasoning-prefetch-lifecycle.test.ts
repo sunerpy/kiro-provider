@@ -13,7 +13,7 @@ const baseBody = {
   messages: [{ role: "user", content: "Synthetic lifecycle fixture." }],
   thinking: { type: "adaptive", display: "omitted" },
 };
-function stalledSource() {
+function stalledSource(pendingPrefix: readonly SdkStreamEvent[]) {
   const waiting = Promise.withResolvers<void>();
   const read = Promise.withResolvers<IteratorResult<SdkStreamEvent>>();
   let closed = 0;
@@ -22,7 +22,7 @@ function stalledSource() {
       let index = 0;
       return {
         next() {
-          const value = prefix[index++];
+          const value = pendingPrefix[index++];
           if (value) return Promise.resolve({ value, done: false as const });
           waiting.resolve();
           return read.promise;
@@ -38,12 +38,17 @@ function stalledSource() {
   return { stream, waiting: waiting.promise, closed: () => closed };
 }
 
-for (const model of ["claude-fable-5-1", "claude-opus-5-5"]) {
-  const body = { ...baseBody, model, output_config: { effort: "max" } };
+for (const model of ["claude-fable-5-1", "claude-opus-5-5", "claude-fable-5-2"]) {
+  const body = {
+    ...baseBody,
+    model,
+    thinking: model === "claude-fable-5-2" ? { type: "adaptive" } : baseBody.thinking,
+    output_config: { effort: "max" },
+  };
   describe(`Omitted reasoning prepublication prefix lifecycle (${model})`, () => {
     for (const stream of [false, true]) {
       test(`client cancellation before prefix classification cleans up (${stream})`, async () => {
-        const source = stalledSource();
+        const source = stalledSource(prefix);
         const fixture = messagesFixture([], { stream: () => source.stream });
         const abort = new AbortController();
         let responded = false;
@@ -72,7 +77,7 @@ for (const model of ["claude-fable-5-1", "claude-opus-5-5"]) {
       ])(
         `timeout owns cleanup without upstream replay (${stream}): %j`,
         async ({ idle, deadline, status, provenance }) => {
-          const source = stalledSource();
+          const source = stalledSource(prefix);
           const audit = captureAuditEvents();
           try {
             const fixture = messagesFixture([], {
@@ -161,6 +166,28 @@ for (const model of ["claude-fable-5-1", "claude-opus-5-5"]) {
       expect(events.some((event) => event.type === "error")).toBe(false);
       expect(events.filter((event) => event.type === "message_stop")).toHaveLength(1);
       expect(fixture.inputs).toHaveLength(1);
+    });
+
+    test("a leading empty text event witnesses acceptance before a transport failure", async () => {
+      const audit = captureAuditEvents();
+      try {
+        const fixture = messagesFixture([], {
+          stream: () =>
+            (async function* (): AsyncGenerator<SdkStreamEvent> {
+              yield { reasoningContentEvent: { text: "" } };
+              throw new TypeError("fixture transport closed after the progress frame");
+            })(),
+        });
+        const response = await fixture.request({ ...body, stream: true });
+        expect(response.status).toBe(502);
+        expect(response.headers.get("x-kiro-reasoning-replay-mode")).toBeNull();
+        expect(await response.text()).not.toContain("event: message_start");
+        expect(fixture.inputs).toHaveLength(1);
+        expect(audit.events("sdk_stream_terminal")[0]?.raw_event_count).toBe(1);
+        expect(audit.events("sdk_stream_attempt_retry")).toHaveLength(0);
+      } finally {
+        audit.restore();
+      }
     });
 
     test.each([false, true])(

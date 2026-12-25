@@ -172,7 +172,7 @@ CodeWhisperer/Kiro 流式管道。它保留：
 - 修复旧版 Claude Code 历史中同一 assistant 轮次含多个不同空 direct `thinking` 块的情况：省略全部歧义 replay 信封，但保留可见 assistant/tool 历史；兼容损失通过 `x-kiro-reasoning-replay-mode: conflict-omitted` 与脱敏审计事件明确暴露。
 - 当前客户端撤下 `TaskOutput` 等工具后，继续保留完整 Messages 工具历史。历史声明不授权新调用；本轮允许哪些工具及参数，只由当前 `tools` 和 schema 决定。
 
-Fable 5.1 与 Opus 5.5 的 Messages 启用 thinking 且实际 `display: omitted` 时，
+Fable 5.1、Fable 5.2 与 Opus 5.5 的 Messages 启用 thinking 且实际 `display: omitted` 时，
 若上游前缀含多个
 不同的 signature-only reasoning 事件，Provider 可整组省略。Provider 在
 `message_start` 前检查完整前缀，最多 128 个事件、1 MiB，然后继续原生成而不重试。
@@ -183,6 +183,8 @@ Fable 5.1 与 Opus 5.5 的 Messages 启用 thinking 且实际 `display: omitted`
 不包含签名或签名哈希。若传输在任何上游 raw frame 到达前失败，则没有接纳证据，
 可以消费一次受 `stream_max_attempts` 限制的替代尝试；一旦出现任意 raw frame，即使
 前缀检查尚未结束，该生成仍禁止重放。
+
+Fable 5.2 和 Opus 5.5 可能先发送仅含 `text: ""` 的独立推理事件。这些前导进度事件计入事件数和字节数上限，也算作上游活动。发生恢复时，审计字段 `leading_empty_text_event_count` 记录其数量。签名序列内部插入无签名事件，仍会导致冲突恢复失败。仅 Fable 5.2 在前缀达到任一上限、且尚未发现冲突时，转入常规的逐事件签名校验，不直接失败；此后发现的冲突仍会失败，已提交的流以 SSE error 结束。
 
 完全相同的重复签名仍按正常方式回放。非空、redacted、混合、超限或晚到冲突继续
 拒绝，其他模型或显式 `display: summarized` 的冲突也不降级。提交前可返回

@@ -6,10 +6,9 @@ import { type CodeReference, parseCodeReferences } from "../../../protocol/code-
 import { CANONICAL_OUTPUT_VERSION, type CanonicalOutputEvent } from "../../../protocol/output.js";
 import {
   couldStillBeGpt56ReasoningPlaceholder,
-  isFable51Model,
   isGpt56Model,
   isGpt56ReasoningPlaceholder,
-  supportsReasoningPrefixOmission,
+  reasoningPrefixModel,
 } from "../../models.js";
 import { type ReasoningReplayDecision, readReasoningPrefix } from "./reasoning-prefix.js";
 import { createReasoningSignatureObserver } from "./reasoning-signature-diagnostics.js";
@@ -181,16 +180,16 @@ export async function* transformSdkOutputStream(
   };
 
   try {
-    if (
-      options.prefetchOmittedReasoning === true &&
-      options.emitAnthropicReasoningMetadata === true &&
-      supportsReasoningPrefixOmission(model)
-    ) {
+    const prefixModel =
+      options.prefetchOmittedReasoning && options.emitAnthropicReasoningMetadata
+        ? reasoningPrefixModel(model)
+        : undefined;
+    if (prefixModel !== undefined) {
       const prefix = await readReasoningPrefix(async () => {
         const next = await nextSdkEvent(iterator, signal);
         if (next.kind === "event" && !next.result.done) observeRaw(next.result.value);
         return next;
-      });
+      }, prefixModel);
       if (prefix.aborted) return;
       prefetched = prefix.events;
       iteratorFinished = prefix.done;
@@ -201,9 +200,12 @@ export async function* transformSdkOutputStream(
         }
         auditLog("warn", "anthropic_output_reasoning_conflict_omitted", {
           request_id: options.diagnostics?.requestId,
-          model: isFable51Model(model) ? "claude-fable-5-1" : "claude-opus-5-5",
+          model: prefixModel,
           direction: "output",
           reasoning_event_count: prefix.reasoningEvents,
+          ...(prefix.leadingEmptyTextEvents > 0
+            ? { leading_empty_text_event_count: prefix.leadingEmptyTextEvents }
+            : {}),
           prefix_event_count: prefix.prefixEvents,
           prefix_bytes: prefix.prefixBytes,
         });

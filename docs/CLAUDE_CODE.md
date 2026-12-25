@@ -444,10 +444,9 @@ return multiple independently signed summary segments; the gateway rejects
 that unsupported shape rather than concatenating signatures or discarding
 reasoning.
 
-For Fable 5.1 and Opus 5.5 only, a conflicting prefix containing only empty
+For Fable 5.1, Fable 5.2 and Opus 5.5, a conflicting prefix containing only empty
 signed reasoning may be omitted after the entire prefix is validated within 128
-events and 1 MiB. The newer models keep such a conflict fatal until the same
-evidence exists for them.
+events and 1 MiB. Fable 5.2 keeps the requested effort on tool-result continuations.
 The response carries `x-kiro-reasoning-replay-mode: conflict-omitted`, and the audit
 contains counts only. This recovery loses opaque reasoning replay for that output
 but preserves visible text, tool calls, subsequent tool results, and `max` effort.

@@ -26,7 +26,14 @@ import { type AppDependencies, createApp } from "../src/server/app.js";
 import { AccountsDatabase } from "../src/storage/accounts-db.js";
 
 type JsonRecord = Record<string, unknown>;
-type Scenario = "context-overflow" | "body-overflow" | "compact-recovery" | "zero-frame-retry";
+type Scenario =
+  | "context-overflow"
+  | "body-overflow"
+  | "compact-recovery"
+  | "zero-frame-retry"
+  | "fable-signature-conflict"
+  | "fable-nonempty-conflict"
+  | "opus-leading-empty-conflict";
 const KEY = "synthetic-claude-context-key";
 const ACK = "SYNTHETIC_COMPACT_SUMMARY_OK";
 const MODEL = "claude-opus-5-5";
@@ -101,7 +108,21 @@ function fixtureSession(configDir: string, project: string, version: string): st
   return session;
 }
 
-async function run(binary: string, root: string, version: string, scenario: Scenario) {
+async function run(
+  binary: string,
+  root: string,
+  version: string,
+  scenario: Scenario,
+  effort: string,
+) {
+  const opusProgress = scenario === "opus-leading-empty-conflict";
+  const signatureCase =
+    opusProgress ||
+    scenario === "fable-signature-conflict" ||
+    scenario === "fable-nonempty-conflict";
+  const signatureModel = opusProgress ? MODEL : "claude-fable-5-2";
+  const fixtureFile = join(root, "project", "fixture.txt");
+  if (signatureCase) writeFileSync(fixtureFile, "42\n", { mode: 0o600 });
   const config = ConfigSchema.parse({
     api_keys: [KEY],
     max_request_body_bytes: scenario === "body-overflow" ? 128 : 33_554_432,
@@ -126,7 +147,7 @@ async function run(binary: string, root: string, version: string, scenario: Scen
     rateLimitResetTime: 0,
     failCount: 0,
   };
-  const sdk: Array<{ history_messages: number; input_chars: number }> = [];
+  const sdk: Array<{ history_messages: number; input_chars: number; tool_results?: number }> = [];
   let iteratorClosed = 0;
   const dependencies: AppDependencies = {
     accountManager: {
@@ -149,9 +170,26 @@ async function run(binary: string, root: string, version: string, scenario: Scen
     makeClient: () => ({
       async send(command) {
         const state = command.input.conversationState;
+        if (signatureCase) {
+          const fields = record(command.input.additionalModelRequestFields);
+          requireCondition(
+            state?.currentMessage?.userInputMessage?.modelId ===
+              (opusProgress ? "claude-opus-5.5" : "claude-fable-5.2") &&
+              record(fields.output_config).effort === effort &&
+              record(fields.thinking).display === "omitted",
+            "unexpected_signature_case_request_fields",
+          );
+        }
         sdk.push({
           history_messages: state?.history?.length ?? 0,
           input_chars: JSON.stringify(state).length,
+          ...(signatureCase
+            ? {
+                tool_results:
+                  state?.currentMessage?.userInputMessage?.userInputMessageContext?.toolResults
+                    ?.length ?? 0,
+              }
+            : {}),
         });
         if (scenario === "zero-frame-retry" && sdk.length === 1) {
           return {
@@ -163,6 +201,7 @@ async function run(binary: string, root: string, version: string, scenario: Scen
           };
         }
         if (
+          !signatureCase &&
           scenario !== "zero-frame-retry" &&
           (scenario !== "compact-recovery" || sdk.length <= 2)
         ) {
@@ -176,6 +215,37 @@ async function run(binary: string, root: string, version: string, scenario: Scen
           { assistantResponseEvent: { content: ACK } },
           { metadataEvent: { tokenUsage: { inputTokens: 20, outputTokens: 8, totalTokens: 28 } } },
         ];
+        if (signatureCase) {
+          if (sdk.length <= 2) {
+            events[0] = {
+              toolUseEvent: {
+                toolUseId: `fixture-read-${sdk.length}`,
+                name: "Read",
+                input: JSON.stringify({ file_path: fixtureFile }),
+                stop: true,
+              },
+            };
+          }
+          if (sdk.length === 1) {
+            events.unshift({ reasoningContentEvent: { signature: "fixture-prior" } });
+          } else if (sdk.length === 2) {
+            const leading = opusProgress
+              ? 1
+              : scenario === "fable-signature-conflict" && effort === "xhigh"
+                ? 3
+                : 0;
+            events.unshift(
+              ...Array.from({ length: leading }, () => ({ reasoningContentEvent: { text: "" } })),
+              {
+                reasoningContentEvent: {
+                  signature: "fixture-first",
+                  ...(scenario === "fable-nonempty-conflict" ? { text: "fixture-private" } : {}),
+                },
+              },
+              { reasoningContentEvent: { signature: "fixture-second" } },
+            );
+          }
+        }
         return {
           generateAssistantResponseResponse: (async function* () {
             try {
@@ -196,6 +266,9 @@ async function run(binary: string, root: string, version: string, scenario: Scen
     error_type: string | null;
     context_prefix: boolean;
     sdk_dispatches: number;
+    retry_hint?: string | null;
+    replay_mode?: string | null;
+    stream?: boolean;
   }> = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -213,6 +286,13 @@ async function run(binary: string, root: string, version: string, scenario: Scen
         error_type: null as string | null,
         context_prefix: false,
         sdk_dispatches: 0,
+        ...(signatureCase
+          ? {
+              stream: body.stream === true,
+              retry_hint: null as string | null,
+              replay_mode: null as string | null,
+            }
+          : {}),
       };
       requests.push(row);
       const beforeDispatch = sdk.length;
@@ -226,6 +306,10 @@ async function run(binary: string, root: string, version: string, scenario: Scen
         bunServer,
       );
       row.status = response.status;
+      if (signatureCase) {
+        row.retry_hint = response.headers.get("x-should-retry");
+        row.replay_mode = response.headers.get("x-kiro-reasoning-replay-mode");
+      }
       row.sdk_dispatches = sdk.length - beforeDispatch;
       if (!response.ok) {
         const error = record(record(await response.clone().json()).error);
@@ -252,21 +336,26 @@ async function run(binary: string, root: string, version: string, scenario: Scen
       '{"mcpServers":{}}',
       "--no-session-persistence",
       "--tools",
-      "",
+      signatureCase ? "Read" : "",
+      ...(signatureCase ? ["--allowedTools", "Read"] : []),
       "--max-turns",
-      "1",
+      signatureCase ? "3" : "1",
       "--system-prompt",
       "Synthetic isolated protocol check.",
       "--model",
-      MODEL,
+      signatureCase ? signatureModel : MODEL,
       "--effort",
-      "high",
+      effort,
       "--output-format",
       "stream-json",
       "--verbose",
       "--print",
       ...(session ? ["--resume", session, "--fork-session"] : []),
-      scenario === "compact-recovery" ? "/compact" : "Return the synthetic fixture marker.",
+      scenario === "compact-recovery"
+        ? "/compact"
+        : signatureCase
+          ? "Read fixture.txt and return its number."
+          : "Return the synthetic fixture marker.",
     ],
     {
       cwd: project,
@@ -280,7 +369,7 @@ async function run(binary: string, root: string, version: string, scenario: Scen
         ANTHROPIC_CUSTOM_HEADERS: "",
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
-        CLAUDE_CODE_MAX_RETRIES: "0",
+        CLAUDE_CODE_MAX_RETRIES: signatureCase ? "2" : "0",
         DISABLE_AUTOUPDATER: "1",
         BUN_RUNTIME_TRANSPILER_CACHE_PATH: join(root, "cache"),
         NO_PROXY: "127.0.0.1,localhost",
@@ -320,6 +409,7 @@ async function run(binary: string, root: string, version: string, scenario: Scen
         .join("\n") + String(result?.result ?? "");
     const row = {
       case: scenario,
+      ...(signatureCase ? { effort } : {}),
       exit_code: exitCode,
       client_error: result?.is_error === true,
       client_context_error: visible.includes("Prompt is too long"),
@@ -367,6 +457,39 @@ async function run(binary: string, root: string, version: string, scenario: Scen
             ) &&
           row.client_context_error &&
           !row.client_size_error,
+        `case_failed:${scenario}:${JSON.stringify(row)}`,
+      );
+    } else if (scenario === "fable-nonempty-conflict") {
+      const dispatched = requests.filter((request) => request.sdk_dispatches > 0);
+      requireCondition(
+        sdk.length === 2 &&
+          sdk[1]?.tool_results === 1 &&
+          dispatched.length === 2 &&
+          dispatched[0]?.status === 200 &&
+          dispatched[1]?.stream &&
+          dispatched[1]?.status === 502 &&
+          dispatched[1]?.retry_hint === "false" &&
+          iteratorClosed === 2 &&
+          visible.includes("conflicting reasoning") &&
+          !visible.includes(ACK) &&
+          row.client_error &&
+          exitCode === 1,
+        `case_failed:${scenario}:${JSON.stringify(row)}`,
+      );
+    } else if (signatureCase) {
+      const dispatched = requests.filter((request) => request.sdk_dispatches > 0);
+      requireCondition(
+        sdk.length === 3 &&
+          dispatched.length === 3 &&
+          iteratorClosed === 3 &&
+          sdk[1]?.tool_results === 1 &&
+          sdk[2]?.tool_results === 1 &&
+          dispatched.every((r) => r.status === 200 && r.stream && r.sdk_dispatches === 1) &&
+          dispatched[1]?.replay_mode === "conflict-omitted" &&
+          dispatched[2]?.replay_mode === null &&
+          row.client_result_success &&
+          visible.includes(ACK) &&
+          exitCode === 0,
         `case_failed:${scenario}:${JSON.stringify(row)}`,
       );
     } else if (scenario === "zero-frame-retry") {
@@ -520,9 +643,16 @@ async function main(): Promise<void> {
       "body-overflow",
       "compact-recovery",
       "zero-frame-retry",
+      "fable-signature-conflict",
+      "fable-nonempty-conflict",
+      "opus-leading-empty-conflict",
     ] as const) {
       try {
-        runs.push(await run(binary, root, version, scenario));
+        const efforts =
+          scenario === "fable-signature-conflict"
+            ? ["low", "medium", "high", "xhigh", "max"]
+            : [scenario === "opus-leading-empty-conflict" ? "xhigh" : "high"];
+        for (const effort of efforts) runs.push(await run(binary, root, version, scenario, effort));
       } catch (error) {
         writeFileSync(
           join(root, "evidence.json"),

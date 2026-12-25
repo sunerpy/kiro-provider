@@ -1,0 +1,238 @@
+{
+  "date": "2026-12-10",
+  "base_commit": "1d2ef08c1e39c49076b7dfaf9787ec47f6c29749",
+  "previous_binary_sha256": "b262219b5a8d9a58ee528fce26637938f7dc5dcf003d50abc61666103f48535d",
+  "candidate_binary_sha256": "e4412417277992096790359d7863a5d231835f2feeaa1b42cc9cafe6a52e2b50",
+  "reported_incident": {
+    "client": "Claude Code 2.1.341",
+    "client_gateway_request_id_matched": true,
+    "local_time_utc_plus_8": "17:23:31",
+    "model": "claude-opus-5.5",
+    "effort": "xhigh",
+    "max_tokens": 128000,
+    "stream": true,
+    "upstream_http": 200,
+    "downstream_http": 502,
+    "sdk_attempts": 1,
+    "reasoning_events": 3,
+    "signed_event_positions": [2, 3],
+    "signature_relations": ["first", "distinct"],
+    "reasoning_chars_before_second_signature": 0,
+    "canonical_events_published": 0,
+    "stored_raw_payload": false,
+    "private_history_replays": 0
+  },
+  "additional_observed_incident": {
+    "local_time_utc_plus_8": "16:21:13",
+    "model": "claude-fable-5.2",
+    "effort": "xhigh",
+    "reasoning_events": 5,
+    "signed_event_positions": [4, 5],
+    "reasoning_chars_before_second_signature": 0
+  },
+  "synthetic_input_live_wire": [
+    {
+      "model": "claude-opus-5.5",
+      "effort": "xhigh",
+      "status": 200,
+      "clean_eof": true,
+      "visible_chars": 2330,
+      "wire_leading_pure_empty_text_events": 1,
+      "sdk_leading_pure_empty_text_events": 1
+    },
+    {
+      "model": "claude-fable-5.2",
+      "effort": "xhigh",
+      "status": 200,
+      "clean_eof": true,
+      "visible_chars": 2478,
+      "wire_leading_pure_empty_text_events": 1,
+      "sdk_leading_pure_empty_text_events": 1
+    }
+  ],
+  "packaged_regression": [
+    {
+      "model": "claude-opus-5-5",
+      "upstream": "synthetic-aws-eventstream",
+      "scenario": "leading-empty-text followed by two distinct signatures and a visible boundary",
+      "before_json_sse_http": [502, 502],
+      "before_interleaved_http": 502,
+      "after_json_sse_http": [200, 200],
+      "after_interleaved_http": 502
+    },
+    {
+      "model": "claude-fable-5-2",
+      "upstream": "synthetic-aws-eventstream",
+      "scenario": "leading-empty-text followed by two distinct signatures and a visible boundary",
+      "before_json_sse_http": [502, 502],
+      "before_interleaved_http": 502,
+      "after_json_sse_http": [200, 200],
+      "after_interleaved_http": 502
+    },
+    {
+      "model": "claude-fable-5-1",
+      "upstream": "synthetic-aws-eventstream",
+      "scenario": "leading-empty-text followed by two distinct signatures and a visible boundary",
+      "after_json_sse_http": [502, 502],
+      "after_interleaved_http": 502
+    }
+  ],
+  "real_client_synthetic_upstream": [
+    {
+      "client_version": "2.1.341",
+      "scenario": "fable-signature-conflict",
+      "effort": "xhigh",
+      "http": [200, 200, 200],
+      "replay_modes": [null, "conflict-omitted", null],
+      "closed_iterators": 3,
+      "client_success": true
+    },
+    {
+      "client_version": "2.1.341",
+      "scenario": "opus-leading-empty-conflict",
+      "effort": "xhigh",
+      "http": [200, 200, 200],
+      "replay_modes": [null, "conflict-omitted", null],
+      "closed_iterators": 3,
+      "client_success": true
+    }
+  ],
+  "synthetic_input_live_tool_continuation": [
+    {
+      "model": "claude-opus-5-5",
+      "effort": "xhigh",
+      "trailing_system_reminder": false,
+      "target_observed": false,
+      "marker_verified": false,
+      "requests": [
+        {
+          "case": "signed-tool",
+          "replay_mode": null,
+          "leading_empty_text_events": 0,
+          "status": 200,
+          "thinking_blocks": 1,
+          "tool_calls": 1,
+          "message_stop_events": 0,
+          "error_events": 0
+        },
+        {
+          "case": "second-tool",
+          "replay_mode": null,
+          "leading_empty_text_events": 0,
+          "status": 200,
+          "thinking_blocks": 1,
+          "tool_calls": 1,
+          "message_stop_events": 1,
+          "error_events": 0
+        }
+      ]
+    },
+    {
+      "model": "claude-opus-5-5",
+      "effort": "xhigh",
+      "trailing_system_reminder": true,
+      "target_observed": false,
+      "marker_verified": false,
+      "requests": [
+        {
+          "case": "signed-tool",
+          "replay_mode": null,
+          "leading_empty_text_events": 0,
+          "status": 200,
+          "thinking_blocks": 1,
+          "tool_calls": 1,
+          "message_stop_events": 0,
+          "error_events": 0
+        },
+        {
+          "case": "second-tool",
+          "replay_mode": null,
+          "leading_empty_text_events": 0,
+          "status": 200,
+          "thinking_blocks": 1,
+          "tool_calls": 1,
+          "message_stop_events": 1,
+          "error_events": 0
+        }
+      ]
+    },
+    {
+      "model": "claude-fable-5-2",
+      "effort": "xhigh",
+      "trailing_system_reminder": false,
+      "target_observed": true,
+      "marker_verified": true,
+      "requests": [
+        {
+          "case": "signed-tool",
+          "replay_mode": null,
+          "leading_empty_text_events": 0,
+          "status": 200,
+          "thinking_blocks": 1,
+          "tool_calls": 1,
+          "message_stop_events": 0,
+          "error_events": 0
+        },
+        {
+          "case": "second-tool",
+          "replay_mode": "conflict-omitted",
+          "leading_empty_text_events": 2,
+          "status": 200,
+          "thinking_blocks": 0,
+          "tool_calls": 1,
+          "message_stop_events": 1,
+          "error_events": 0
+        },
+        {
+          "case": "visible-only-tool-continuation",
+          "replay_mode": null,
+          "leading_empty_text_events": 0,
+          "status": 200,
+          "thinking_blocks": 1,
+          "tool_calls": 0,
+          "message_stop_events": 1,
+          "error_events": 0
+        }
+      ]
+    },
+    {
+      "model": "claude-fable-5-2",
+      "effort": "xhigh",
+      "trailing_system_reminder": true,
+      "target_observed": true,
+      "marker_verified": true,
+      "requests": [
+        {
+          "case": "signed-tool",
+          "replay_mode": null,
+          "leading_empty_text_events": 0,
+          "status": 200,
+          "thinking_blocks": 1,
+          "tool_calls": 1,
+          "message_stop_events": 0,
+          "error_events": 0
+        },
+        {
+          "case": "second-tool",
+          "replay_mode": "conflict-omitted",
+          "leading_empty_text_events": 1,
+          "status": 200,
+          "thinking_blocks": 0,
+          "tool_calls": 1,
+          "message_stop_events": 1,
+          "error_events": 0
+        },
+        {
+          "case": "visible-only-tool-continuation",
+          "replay_mode": null,
+          "leading_empty_text_events": 0,
+          "status": 200,
+          "thinking_blocks": 1,
+          "tool_calls": 0,
+          "message_stop_events": 1,
+          "error_events": 0
+        }
+      ]
+    }
+  ]
+}

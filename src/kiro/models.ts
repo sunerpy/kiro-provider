@@ -66,14 +66,27 @@ export function isFable52Model(model: string): boolean {
   }
 }
 
-/** Models with evidenced adaptive omitted display and bounded prefix recovery. */
-export function supportsReasoningPrefixOmission(model: string): boolean {
+export type ReasoningPrefixModel = "claude-fable-5-1" | "claude-fable-5-2" | "claude-opus-5-5";
+
+/** Public audit label for models with bounded omitted-thinking Messages recovery. */
+export function reasoningPrefixModel(model: string): ReasoningPrefixModel | undefined {
   try {
-    const wireId = resolveModelVariant(model).wireId;
-    return wireId === "claude-fable-5.1" || wireId === "claude-opus-5.5";
+    switch (resolveModelVariant(model).wireId) {
+      case "claude-fable-5.1":
+        return "claude-fable-5-1";
+      case "claude-fable-5.2":
+        return "claude-fable-5-2";
+      case "claude-opus-5.5":
+        return "claude-opus-5-5";
+    }
   } catch {
-    return false;
+    // Unknown models have no validated prefix policy.
   }
+  return undefined;
+}
+
+export function supportsReasoningPrefixOmission(model: string): boolean {
+  return reasoningPrefixModel(model) !== undefined;
 }
 
 export function isKnownModel(model: string): boolean {
