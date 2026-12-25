@@ -32,7 +32,7 @@ The [configuration reference](../../CONFIGURATION.md#web-search) has the remaini
 
 ## Which models and accounts
 
-Searches run with `gpt-5.6-sol` and `claude-opus-5.5`, including their effort variants, on accounts whose Kiro
+Searches run with `gpt-6.2-astra`, `gpt-5.6-sol` and `claude-opus-5.5`, including their effort variants, on accounts whose Kiro
 profile is in `us-east-1`. Those are the combinations that were tested end to end. Any other model fails with
 `unsupported_web_search_model`, and so does a request when no ready account is in `us-east-1`.
 
@@ -86,7 +86,7 @@ immediately instead of getting a weaker search:
   `search_content_types`, `return_token_budget`, `include: ["web_search_call.results"]`, and both filter lists at once.
 - Messages: tool versions after `web_search_20250305`, `user_location`, code-execution callers, and both domain lists
   at once.
-- Both: forcing the tool with a named or `required` tool choice. `auto` works, and `none` never searches.
+- Forced choices except the [single-tool Messages case](../../CONFIGURATION.md#web-search). `auto` works, and `none` never searches.
 
 ## Search history
 

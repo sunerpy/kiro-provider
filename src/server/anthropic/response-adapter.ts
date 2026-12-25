@@ -15,9 +15,10 @@ import {
 import { isProviderReplayToken } from "../../reasoning/replay-token.js";
 import type { IngressSignals } from "../request-lifecycle.js";
 import {
-  couldStillBeGpt56ReasoningPlaceholder,
-  isGpt56Model,
-  isGpt56ReasoningPlaceholder,
+  couldStillBeGptReasoningPlaceholder,
+  isAstraModel,
+  isGptReasoningPlaceholder,
+  usesGptReasoning,
 } from "../responses/reasoning.js";
 import { anthropicError, anthropicStreamError } from "./errors.js";
 import {
@@ -37,6 +38,8 @@ import {
 
 export type AnthropicCompatibilityOptions = {
   readonly clientToolSearch?: boolean;
+  /** Portable storage has no chat-hash row for hidden GPT placeholders. */
+  readonly portableGptPlaceholders?: boolean;
   readonly thinkingDisplay?: "omitted" | "summarized";
   readonly thinkingDisplayMode?: "forced-omitted";
   readonly contextManagementRequested?: boolean;
@@ -55,6 +58,15 @@ export type AnthropicCompatibilityOptions = {
   /** Route-owned audit hook; receives only the stable failure code and message. */
   readonly onLocalStructuredOutputFailure?: (failure: AnthropicStructuredOutputFailure) => void;
 };
+
+export function useGptPlaceholderToken(
+  model: string,
+  options: Pick<AnthropicCompatibilityOptions, "portableGptPlaceholders">,
+): boolean {
+  return (
+    isAstraModel(model) || (options.portableGptPlaceholders === true && usesGptReasoning(model))
+  );
+}
 
 type AdapterOptions = AnthropicCompatibilityOptions & {
   readonly model: string;
@@ -225,8 +237,10 @@ export function anthropicMessageResponse(
     });
   } else if (reasoning?.text !== undefined || reasoning?.signature !== undefined) {
     const opaquePlaceholder =
-      reasoning.text !== undefined && isGpt56ReasoningPlaceholder(model, reasoning.text);
-    if (opaquePlaceholder) {
+      reasoning.text !== undefined && isGptReasoningPlaceholder(model, reasoning.text);
+    // A native signature alone cannot reconstruct a hidden GPT placeholder.
+    // Bind its exact text and the public output in the provider replay token.
+    if (opaquePlaceholder && !useGptPlaceholderToken(model, options)) {
       const replaySignature =
         options.thinkingDisplay === "omitted" &&
         reasoning.encryptedContent &&
@@ -241,7 +255,11 @@ export function anthropicMessageResponse(
         );
       }
       content.push({ type: "thinking", thinking: "", signature: replaySignature });
-    } else if (options.thinkingDisplay === "omitted") {
+    } else if (
+      options.thinkingDisplay === "omitted" ||
+      opaquePlaceholder ||
+      (useGptPlaceholderToken(model, options) && reasoning.text === "")
+    ) {
       if (
         !reasoning.signature ||
         !reasoning.encryptedContent ||
@@ -596,7 +614,7 @@ export function anthropicSseAdapter(pipelineResponse: Response, options: Adapter
   };
   const flushPendingReasoning = (): boolean => {
     if (!pendingReasoningSeen) return true;
-    if (isGpt56ReasoningPlaceholder(options.model, pendingReasoningText)) {
+    if (isGptReasoningPlaceholder(options.model, pendingReasoningText)) {
       pendingReasoningText = "";
       pendingReasoningSeen = false;
       failReasoning("Upstream placeholder thinking is missing its native signature");
@@ -683,15 +701,15 @@ export function anthropicSseAdapter(pipelineResponse: Response, options: Adapter
           failProtocol("Upstream mixed visible and redacted reasoning payloads");
           return;
         }
-        if (textStarted && isGpt56Model(options.model)) {
+        if (textStarted && usesGptReasoning(options.model)) {
           stopText();
           failReasoning("Upstream emitted GPT reasoning after assistant text");
           return;
         }
-        if (options.thinkingDisplay === "omitted" && isGpt56Model(options.model)) {
+        if (options.thinkingDisplay === "omitted" && usesGptReasoning(options.model)) {
           pendingReasoningSeen = true;
           pendingReasoningText += event.text;
-          if (couldStillBeGpt56ReasoningPlaceholder(options.model, pendingReasoningText)) return;
+          if (couldStillBeGptReasoningPlaceholder(options.model, pendingReasoningText)) return;
           pendingReasoningText = "";
           pendingReasoningSeen = false;
           omittedReasoningSeen = true;
@@ -705,10 +723,10 @@ export function anthropicSseAdapter(pipelineResponse: Response, options: Adapter
           deferredReasoningText += event.text;
           return;
         }
-        if (!reasoningStarted && isGpt56Model(options.model)) {
+        if (!reasoningStarted && usesGptReasoning(options.model)) {
           pendingReasoningSeen = true;
           pendingReasoningText += event.text;
-          if (couldStillBeGpt56ReasoningPlaceholder(options.model, pendingReasoningText)) return;
+          if (couldStillBeGptReasoningPlaceholder(options.model, pendingReasoningText)) return;
           if (!flushPendingReasoning()) return;
           return;
         }
@@ -721,8 +739,14 @@ export function anthropicSseAdapter(pipelineResponse: Response, options: Adapter
           return;
         }
         if (pendingReasoningSeen) {
-          if (isGpt56ReasoningPlaceholder(options.model, pendingReasoningText)) {
-            if (options.thinkingDisplay === "omitted") {
+          if (
+            isGptReasoningPlaceholder(options.model, pendingReasoningText) ||
+            (useGptPlaceholderToken(options.model, options) && pendingReasoningText === "")
+          ) {
+            if (
+              options.thinkingDisplay === "omitted" ||
+              useGptPlaceholderToken(options.model, options)
+            ) {
               pendingReasoningText = "";
               pendingReasoningSeen = false;
               opaquePlaceholderSeen = true;
@@ -768,7 +792,7 @@ export function anthropicSseAdapter(pipelineResponse: Response, options: Adapter
         return;
       }
       case "reasoning_encrypted":
-        if (options.thinkingDisplay !== "omitted") return;
+        if (options.thinkingDisplay !== "omitted" && !omittedReasoningSeen) return;
         if (redactedEmitted || deferredRedacted.length > 0) return;
         if (!isProviderReplayToken(event.encryptedContent)) {
           failReasoning("Upstream returned an invalid provider replay token");

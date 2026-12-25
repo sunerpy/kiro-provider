@@ -7,6 +7,7 @@ import {
   isFable51Model,
   isFable52Model,
   isKimiK3Model,
+  isKnownModel,
   resolveModelVariant,
 } from "../../kiro/models.js";
 import type { CanonicalMessage } from "../../protocol/canonical.js";
@@ -17,6 +18,7 @@ import {
   parseCanonicalCompletion,
 } from "../../protocol/output.js";
 import { parseCanonicalCompletionV2 } from "../../protocol/output-v2.js";
+import { isVerifiedWebSearchModel } from "../../web-search/declarations.js";
 import { WebSearchError, webSearchErrorType } from "../../web-search/errors.js";
 import { type HostedRequestPreparation, prepareHostedRequest } from "../../web-search/request.js";
 import { openAiError } from "../errors.js";
@@ -49,7 +51,7 @@ import {
 } from "../responses/hosted-output.js";
 import { prepareNativeAdaptation } from "../responses/native-adaptation.js";
 import { proxyNativeResponses } from "../responses/native-transport.js";
-import { isGpt56ReasoningPlaceholder } from "../responses/reasoning.js";
+import { isGptReasoningPlaceholder } from "../responses/reasoning.js";
 import {
   adaptResponsesRequest,
   isHostedWebSearchTool,
@@ -410,7 +412,7 @@ function completedResponse(
   const reasoningSummary =
     !omitReasoningSummary &&
     reasoningText !== undefined &&
-    !isGpt56ReasoningPlaceholder(model, reasoningText)
+    !isGptReasoningPlaceholder(model, reasoningText)
       ? [{ type: "summary_text" as const, text: reasoningText }]
       : [];
   if (reasoningSummary.length > 0 || payload.reasoning?.encryptedContent) {
@@ -632,6 +634,7 @@ export async function handleResponses(
   );
   let plan: ResponsesExecutionPlan | undefined;
   let thinkingDisplayForced = false;
+  let clientSearchOnly = false;
   try {
     const response = await handleResponsesCore(
       request,
@@ -644,10 +647,14 @@ export async function handleResponses(
       () => {
         thinkingDisplayForced = true;
       },
+      () => {
+        clientSearchOnly = true;
+      },
     );
     const annotated = plan ? responseDiagnostics(response, plan) : response;
     if (thinkingDisplayForced)
       annotated.headers.set("x-kiro-thinking-display-mode", "forced-omitted");
+    if (clientSearchOnly) annotated.headers.set("x-kiro-web-search-mode", "client-tools");
     return annotated;
   } catch (error) {
     ingress.finalize();
@@ -671,6 +678,7 @@ async function handleResponsesCore(
   ingress: ReturnType<typeof createIngress>,
   setPlan: (plan: ResponsesExecutionPlan) => void,
   markThinkingDisplayForced: () => void,
+  markClientSearchOnly: () => void,
 ): Promise<Response> {
   const bodyResult = await readJsonBody(request, config, ingress.signals, openAiIngressErrors);
   if (!bodyResult.ok) {
@@ -938,6 +946,25 @@ async function handleResponsesCore(
     });
   }
   const includeSources = (parsed.value.include ?? []).includes(WEB_SEARCH_SOURCES_INCLUDE);
+  // Codex advertises live search even after /model selects a model outside
+  // the verified cells. Only an explicit, unconstrained optional declaration
+  // may fall back to the existing client tools. Never synthesize or run one.
+  const clientSearchOnly =
+    request.headers.get("x-kiro-web-search-mode") === "supported-models" &&
+    config.web_search_enabled &&
+    adapted.hostedWebSearch !== undefined &&
+    adapted.hostedWebSearch.filter === undefined &&
+    adapted.hostedWebSearch.contextSize === "medium" &&
+    adapted.body.toolChoice === "auto" &&
+    isKnownModel(adapted.body.model) &&
+    !isVerifiedWebSearchModel("responses", resolveModelVariant(adapted.body.model).wireId);
+  if (clientSearchOnly) {
+    markClientSearchOnly();
+    auditLog("info", "web_search_client_tools_only", {
+      protocol: "responses",
+      reason: "unsupported_model",
+    });
+  }
   let hosted: HostedRequestPreparation;
   try {
     const admission = dependencies.requestAdmission;
@@ -945,7 +972,9 @@ async function handleResponsesCore(
     hosted = prepareHostedRequest({
       protocol: "responses",
       body: adapted.body,
-      ...(adapted.hostedWebSearch ? { declaration: adapted.hostedWebSearch } : {}),
+      ...(!clientSearchOnly && adapted.hostedWebSearch
+        ? { declaration: adapted.hostedWebSearch }
+        : {}),
       history: adapted.hostedHistory,
       config,
       ...(dependencies.webSearch ? { webSearch: dependencies.webSearch } : {}),
@@ -976,7 +1005,9 @@ async function handleResponsesCore(
       error.param,
     );
   }
-  const hostedTools = (parsed.value.tools ?? []).filter(isHostedWebSearchTool);
+  const hostedTools = clientSearchOnly
+    ? []
+    : (parsed.value.tools ?? []).filter(isHostedWebSearchTool);
   const canonicalConfiguration = responseConfigurationFromCanonical(adapted.body);
   const responseConfiguration: ResponseRequestConfiguration = {
     ...canonicalConfiguration,

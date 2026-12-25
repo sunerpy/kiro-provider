@@ -22,6 +22,8 @@ export interface HostedWebSearchDeclaration {
   readonly protocol: CanonicalProtocol;
   readonly publicType: HostedWebSearchType;
   readonly publicName: "web_search";
+  /** Request-local selection constraint, never restored from history. */
+  readonly requireInitialSearch?: true;
   /** Messages `max_uses`; the provider-wide call ceiling applies as well. */
   readonly maxUses?: number;
   readonly filter?: DomainFilter;
@@ -285,8 +287,10 @@ export function parseMessagesWebSearchTool(
  * model shares the cell.
  */
 const VERIFIED_WEB_SEARCH_CELLS: ReadonlySet<string> = new Set([
+  "responses:gpt-6.2-astra:us-east-1",
   "responses:gpt-5.6-sol:us-east-1",
   "responses:claude-opus-5.5:us-east-1",
+  "anthropic-messages:gpt-6.2-astra:us-east-1",
   "anthropic-messages:gpt-5.6-sol:us-east-1",
   "anthropic-messages:claude-opus-5.5:us-east-1",
 ]);

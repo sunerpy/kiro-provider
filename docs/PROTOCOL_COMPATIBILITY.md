@@ -94,10 +94,10 @@ executed by the provider: responses carry `server_tool_use`,
 WebSearch tool uses exactly this shape in its one-shot side request; `--bare`
 disables WebSearch. See [Web search](CONFIGURATION.md#web-search).
 
-GPT-5.6 Sol/Terra/Luna and `kimi-k3` remain fail-closed for Anthropic `max_tokens` by
+GPT-6.2 Astra, GPT-5.6 Sol/Terra/Luna and `kimi-k3` remain fail-closed for Anthropic `max_tokens` by
 default. A caller can opt into the exact
 `x-kiro-output-token-limit-mode: advisory` compatibility header; only those
-three GPT wire models and K3 then omit Claude Code's required limit before Kiro,
+four GPT wire models and K3 then omit Claude Code's required limit before Kiro,
 return `advisory-unenforced`, and emit a structured audit event. This exception
 does not alter the OpenAI surfaces or the probe-backed Claude `max_tokens`
 projection. Claude Code 2.1.263's `modelPicker.behavesAs` supplies GPT rows with

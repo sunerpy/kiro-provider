@@ -149,7 +149,7 @@ Claude Code 2.1.280 的会话标题生成和 prompt hook
 `hook-evaluation-v1`（`ok`／`reason`／`impossible`）。两者均在发布前校验输出；
 任意 JSON Schema 仍不支持。每个 Claude 行还会作为标名的 picker 行再声明一次
 （`Claude Opus 5.5`、`Claude Sonnet 5.5`、`Claude Haiku 5.5` 和
-`Claude Fable 5.2`），启动器还会在 picker 中加入 `gpt-5.6-sol[1m]`、
+`Claude Fable 5.2`），启动器还会在 picker 中加入 `gpt-6.2-astra[1m]`、`gpt-5.6-sol[1m]`、
 `gpt-5.6-terra[1m]` 和 `gpt-5.6-luna[1m]`。
 
 `claude-opus-5-5` 对应的 Kiro wire ID 是 `claude-opus-5.5`，与不带点的 Opus 5
@@ -270,13 +270,13 @@ Claude Code 负责。评估错误仍是明确的 API／SSE 错误，不会被转
 宿主 managed settings 需要独立网络环境时，可用 `--live-unix-socket` 连接私有代理。
 
 Claude Code 的 gateway discovery 会过滤掉 ID 中不含 `claude` 或 `anthropic`
-的模型，所以这三个 GPT 行需要显式声明。Claude 行本身能通过该过滤，但仍显式
+的模型，所以这四个 GPT 行需要显式声明。Claude 行本身能通过该过滤，但仍显式
 声明，否则自动发现的行会使用默认窗口而不是 `[1m]` 声明的窗口。所有显式声明的 picker
 行都以 `behavesAs: "claude-opus-5"` 作为客户端能力模板，从而获得 adaptive
 thinking 和左右切换 effort 的能力，无需为每个 effort 档位重复模型。`[1m]` 后缀让
 Claude Code 使用声明的 1M 窗口，客户端发请求前会去掉后缀。启动器能通过家族别名
-或钉为会话模型的确切 ID 发出七个不同的 1M 模型 ID（`claude-opus-5-5`、
-`claude-sonnet-5-5`、`claude-haiku-5-5`、`claude-fable-5-2` 和三个 GPT 行）。
+或钉为会话模型的确切 ID 发出八个不同的 1M 模型 ID（`claude-opus-5-5`、
+`claude-sonnet-5-5`、`claude-haiku-5-5`、`claude-fable-5-2` 和四个 GPT 行）。
 `scripts/probe-client-context.mjs` 用合成 loopback 逐一核对窗口；如果主机的
 managed Claude settings 固定了 `ANTHROPIC_BASE_URL`，它会拒绝启动，因为该端点
 优先于 fixture，会收到 fixture 流量。仅有服务端模型目录不会自动改变客户端窗口，
@@ -338,14 +338,14 @@ GPT stateless schema 会拒绝已测试的所有上游 output-token 字段。启
 X-Kiro-Output-Token-Limit-Mode: advisory
 ```
 
-该声明只对三个 GPT-5.6 模型与 `kimi-k3` 生效。Provider 会在请求 Kiro 前移除 `max_tokens`，
+该声明只对 GPT-6.2 Astra、三个 GPT-5.6 模型与 `kimi-k3` 生效。Provider 会在请求 Kiro 前移除 `max_tokens`，
 记录 `anthropic_output_token_limit_unenforced`，并返回
 `x-kiro-output-token-limit-mode: advisory-unenforced`。缺少或错误的 header、
 allowlist 外的请求仍会 fail closed。它也不会改变 OpenAI Responses、Chat Completions、
 其他 Anthropic 客户端或普通 `claude` 命令的行为。
 
-私有模型目录可通过 `KIROCLAUDE_SOL_MODEL`、`KIROCLAUDE_TERRA_MODEL` 和
-`KIROCLAUDE_LUNA_MODEL` 覆盖这三个 ID。`KIROCLAUDE_KIRO_FABLE_MODEL` 可覆盖
+私有模型目录可通过 `KIROCLAUDE_ASTRA_MODEL`、`KIROCLAUDE_SOL_MODEL`、`KIROCLAUDE_TERRA_MODEL` 和
+`KIROCLAUDE_LUNA_MODEL` 覆盖这四个 ID。`KIROCLAUDE_KIRO_FABLE_MODEL` 可覆盖
 Kiro Fable 映射，不影响独立的原生 Bedrock 备用后端。
 
 ### 通过原生 Bedrock 使用 Fable 5.1
@@ -437,7 +437,7 @@ Opus 5.5 基础模型支持系统消息重复显式的顶层 `output_config.effo
 - GPT effort 投影到 `reasoning.effort`，Claude effort 保持
   `output_config.effort`；
 - 通过 opaque `kr2_` signature（兼容读取历史 `kr1_`） 加密回放被隐藏的 signed thinking；
-- 隐藏 GPT-5.6 纯省略号 reasoning，包括 `"." + "." + "."` 分片，并在续轮时
+- 隐藏 GPT-6.2 Astra 和 GPT-5.6 纯省略号 reasoning，包括 `"." + "." + "."` 分片，并在续轮时
   精确恢复已存储的原始块；
 - 将 prompt-cache marker 作为性能提示并通过 `x-kiro-prompt-cache-mode` 报告；
   默认使用 server-auto，显式 checkpoint 受能力门控，只返回上游实测 cache 用量；
@@ -446,7 +446,7 @@ Opus 5.5 基础模型支持系统消息重复显式的顶层 `output_config.effo
 - Anthropic SSE 顺序、流内错误、背压、上游静默期间的 `ping`，以及
   `x-claude-code-session-id` affinity；
 - 启用 `web_search_enabled` 后，WebSearch 工具的一次性子请求
-  （`web_search_20250305`、`max_uses`、`tool_choice: auto`）由 provider 自行执行
+  （`web_search_20250305`、`max_uses`、自动选择或 单工具指名选择）由 provider 自行执行
   搜索，并返回 `server_tool_use`、`web_search_tool_result` 与带引用的文本。
   `claude --bare` 会禁用 WebSearch。见[联网搜索](CONFIGURATION.zh-CN.md#联网搜索)。
 

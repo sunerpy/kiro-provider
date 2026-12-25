@@ -76,9 +76,9 @@ server/client 工具时以 `tool_use` 结束，稳定检查点可能以 `pause_t
 Code 的 WebSearch 工具在一次性子请求中正是使用这一形状；`--bare` 会禁用
 WebSearch。见[联网搜索](CONFIGURATION.zh-CN.md#联网搜索)。
 
-GPT-5.6 Sol/Terra/Luna 与 `kimi-k3` 的 Anthropic `max_tokens` 默认继续 fail closed。调用方
+GPT-6.2 Astra、GPT-5.6 Sol/Terra/Luna 与 `kimi-k3` 的 Anthropic `max_tokens` 默认继续 fail closed。调用方
 只有显式发送 `x-kiro-output-token-limit-mode: advisory` 才会进入兼容路径；且仅
-这三个 GPT wire model 与 K3 会在调用 Kiro 前省略 Claude Code 的必填 limit，在响应中
+这四个 GPT wire model 与 K3 会在调用 Kiro 前省略 Claude Code 的必填 limit，在响应中
 返回 `advisory-unenforced` 并记录结构化审计事件。该例外不改变 OpenAI 接口或
 已经探针确认的 Claude `max_tokens` 投影。Claude Code 2.1.263 使用
 `modelPicker.behavesAs` 为 GPT 行提供 effort/xhigh/max UI，产生的

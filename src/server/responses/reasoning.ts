@@ -1,7 +1,13 @@
 import {
-  couldStillBeGpt56ReasoningPlaceholder,
-  isGpt56Model,
-  isGpt56ReasoningPlaceholder,
+  couldStillBeGptReasoningPlaceholder,
+  isAstraModel,
+  isGptReasoningPlaceholder,
+  usesGptReasoning,
 } from "../../kiro/models.js";
 
-export { couldStillBeGpt56ReasoningPlaceholder, isGpt56Model, isGpt56ReasoningPlaceholder };
+export {
+  isAstraModel,
+  couldStillBeGptReasoningPlaceholder,
+  usesGptReasoning,
+  isGptReasoningPlaceholder,
+};

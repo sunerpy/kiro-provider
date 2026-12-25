@@ -189,7 +189,7 @@ describe("GET /v1/models", () => {
     }
   });
 
-  test("advertises Codex Ultra on base Sol/Terra/Fable while preserving standard OpenAI aliases", async () => {
+  test("advertises Codex Ultra on base Astra/Sol/Terra/Fable while preserving standard OpenAI aliases", async () => {
     const body = (await handleModels().json()) as {
       models: Array<{
         slug: string;
@@ -201,6 +201,7 @@ describe("GET /v1/models", () => {
     };
     for (const model of body.models) {
       const supportsUltra =
+        model.slug === "gpt-6.2-astra" ||
         model.slug === "claude-fable-5-1" ||
         model.slug === "claude-fable-5-2" ||
         /^gpt-5\.6-(sol|terra)(-|$)/.test(model.slug);

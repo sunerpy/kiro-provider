@@ -173,7 +173,7 @@ local profiles: `single-string-object-v1` for session titles and
 schema (`ok`/`reason`/`impossible`). Both validate output before publication;
 arbitrary JSON schemas remain unsupported. Each Claude row is also declared as
 a named picker row (`Claude Opus 5.5`, `Claude Sonnet 5.5`, `Claude Haiku 5.5`,
-and `Claude Fable 5.2`), and the launcher adds `gpt-5.6-sol[1m]`,
+and `Claude Fable 5.2`), and the launcher adds `gpt-6.2-astra[1m]`, `gpt-5.6-sol[1m]`,
 `gpt-5.6-terra[1m]`, and `gpt-5.6-luna[1m]` to the picker.
 
 `claude-opus-5-5` carries the Kiro wire id `claude-opus-5.5`, which keeps its
@@ -327,8 +327,8 @@ rather than a discovered default window. Every declared picker row uses
 exposes adaptive thinking and the left/right effort control without duplicating
 each model at every effort level. The `[1m]` suffix makes Claude Code use
 the advertised 1M context window; Claude strips it before sending the model
-ID. The launcher can send seven distinct 1M model IDs (`claude-opus-5-5`,
-`claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-fable-5-2`, and the three GPT
+ID. The launcher can send eight distinct 1M model IDs (`claude-opus-5-5`,
+`claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-fable-5-2`, and the four GPT
 rows), through either the family alias or the exact ID pinned as the session
 model. `scripts/probe-client-context.mjs` checks each window against a synthetic
 loopback; it refuses to start on a host whose managed Claude settings pin
@@ -406,7 +406,7 @@ output-token field. The launcher therefore sends:
 X-Kiro-Output-Token-Limit-Mode: advisory
 ```
 
-For the three GPT-5.6 models and `kimi-k3` only, this opts into an explicit compromise: the
+For GPT-6.2 Astra, the three GPT-5.6 models and `kimi-k3` only, this opts into an explicit compromise: the
 provider removes `max_tokens` before calling Kiro, logs
 `anthropic_output_token_limit_unenforced`, and returns
 `x-kiro-output-token-limit-mode: advisory-unenforced`. Missing or invalid
@@ -414,7 +414,7 @@ headers and requests outside this allowlist remain fail closed. This header does
 OpenAI Responses, Chat Completions, another Anthropic client, or the ordinary
 `claude` command.
 
-Private catalogs may override the three IDs with `KIROCLAUDE_SOL_MODEL`,
+Private catalogs may override the four IDs with `KIROCLAUDE_ASTRA_MODEL`, `KIROCLAUDE_SOL_MODEL`,
 `KIROCLAUDE_TERRA_MODEL`, and `KIROCLAUDE_LUNA_MODEL`.
 `KIROCLAUDE_KIRO_FABLE_MODEL` overrides the Fable mapping without changing the
 separate native Bedrock fallback.
@@ -545,7 +545,7 @@ The adapter accepts the request shapes observed from Claude Code 2.1.270:
 - GPT effort projected to `reasoning.effort`, while Claude effort remains
   `output_config.effort`;
 - encrypted replay of omitted signed thinking through opaque `kr2_` signatures (with legacy `kr1_` reads);
-- removal of GPT-5.6 ellipsis-only reasoning placeholders, including split
+- removal of GPT-6.2 Astra and GPT-5.6 ellipsis-only reasoning placeholders, including split
   `"." + "." + "."` streams, with exact stored replay on continuation;
 - prompt-cache markers as performance hints reported by `x-kiro-prompt-cache-mode`;
   server-auto is the default, explicit checkpoints are capability-gated, and only
@@ -555,7 +555,8 @@ The adapter accepts the request shapes observed from Claude Code 2.1.270:
 - Anthropic SSE ordering, stream errors, backpressure, silence-period `ping`
   events, and `x-claude-code-session-id` affinity;
 - with `web_search_enabled` on, the WebSearch tool's one-shot side request
-  (`web_search_20250305`, `max_uses`, `tool_choice: auto`): the provider runs
+  (`web_search_20250305`, `max_uses`, auto selection or the single-tool named selection
+  described in [Web search](CONFIGURATION.md#web-search)). The provider runs
   the search itself and returns `server_tool_use`, `web_search_tool_result` and
   cited text. `claude --bare` disables WebSearch. See
   [Web search](CONFIGURATION.md#web-search).

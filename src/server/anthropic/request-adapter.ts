@@ -4,7 +4,12 @@ import {
   supportsAdaptiveThinkingDisplay,
   supportsForcedOmittedThinkingDisplay,
 } from "../../kiro/effort.js";
-import { isKimiK3Model, resolveModelVariant } from "../../kiro/models.js";
+import {
+  isGpt56Model,
+  isKimiK3Model,
+  isKnownModel,
+  resolveModelVariant,
+} from "../../kiro/models.js";
 import {
   resolveOutputTokenLimit,
   supportsAdvisoryOutputTokenLimit,
@@ -30,6 +35,7 @@ import { findToolHistoryViolation } from "../../protocol/tool-history.js";
 import { isLegacyReplayToken, isProviderReplayToken } from "../../reasoning/replay-token.js";
 import {
   type HostedWebSearchDeclaration,
+  isVerifiedWebSearchModel,
   parseMessagesWebSearchTool,
 } from "../../web-search/declarations.js";
 import { hostedSegmentFingerprint } from "../../web-search/fingerprint.js";
@@ -40,7 +46,6 @@ import {
   type HostedHistoryCitation,
   type HostedHistorySourceView,
 } from "../../web-search/history.js";
-import { isGpt56Model } from "../responses/reasoning.js";
 import {
   ANTHROPIC_STRUCTURED_OUTPUT_PARAM,
   ANTHROPIC_STRUCTURED_OUTPUT_REJECTION_CODE,
@@ -1603,7 +1608,22 @@ export function adaptAnthropicMessagesRequest(
     const boundary = validateStructuredOutputBoundary(request);
     if (boundary) return boundary;
   }
-  if (request.tool_choice?.type === "any" || request.tool_choice?.type === "tool") {
+  // Claude Code 2.1.354 issues a separate, single-tool WebSearch request.
+  // Kiro has no forced-tool field. The hosted loop enforces this requirement
+  // on the first generation, before publishing any assistant answer.
+  const requireInitialSearch =
+    request.tool_choice?.type === "tool" &&
+    isKnownModel(request.model) &&
+    isVerifiedWebSearchModel("anthropic-messages", resolveModelVariant(request.model).wireId) &&
+    request.tool_choice.name === "web_search" &&
+    request.thinking?.type === "disabled" &&
+    request.tools?.length === 1 &&
+    request.tools[0]?.type === "web_search_20250305" &&
+    request.tools[0].name === "web_search";
+  if (
+    request.tool_choice?.type === "any" ||
+    (request.tool_choice?.type === "tool" && !requireInitialSearch)
+  ) {
     return failure(
       `Invalid request: tool_choice.type ${request.tool_choice.type} is not supported because Kiro has no forced-tool control`,
       "unsupported_tool_choice",
@@ -1617,7 +1637,7 @@ export function adaptAnthropicMessagesRequest(
       new Set(["type", "name", "disable_parallel_tool_use"]),
     );
     if (keys) return keys;
-    if (request.tool_choice.name !== undefined) {
+    if (request.tool_choice.name !== undefined && !requireInitialSearch) {
       return failure(
         "Invalid request: tool_choice.name is only meaningful for unsupported forced-tool selection",
         "unsupported_tool_choice",
@@ -2058,7 +2078,13 @@ export function adaptAnthropicMessagesRequest(
           }
         : {}),
       ...(localStructuredOutputProfile !== undefined ? { localStructuredOutputProfile } : {}),
-      ...(mappedTools.hosted !== undefined ? { hostedWebSearch: mappedTools.hosted } : {}),
+      ...(mappedTools.hosted !== undefined
+        ? {
+            hostedWebSearch: requireInitialSearch
+              ? { ...mappedTools.hosted, requireInitialSearch: true as const }
+              : mappedTools.hosted,
+          }
+        : {}),
       hostedHistory: { calls: hostedHistoryCalls, citations: hostedCitations },
     },
   };

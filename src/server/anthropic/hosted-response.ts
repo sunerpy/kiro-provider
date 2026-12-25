@@ -11,9 +11,9 @@ import {
 import { isProviderReplayToken } from "../../reasoning/replay-token.js";
 import type { IngressSignals } from "../request-lifecycle.js";
 import {
-  couldStillBeGpt56ReasoningPlaceholder,
-  isGpt56Model,
-  isGpt56ReasoningPlaceholder,
+  couldStillBeGptReasoningPlaceholder,
+  isGptReasoningPlaceholder,
+  usesGptReasoning,
 } from "../responses/reasoning.js";
 import { anthropicError, anthropicStreamError } from "./errors.js";
 import {
@@ -22,6 +22,7 @@ import {
   compatibilityHeaders,
   toAnthropicFailure,
   usagePayload,
+  useGptPlaceholderToken,
 } from "./response-adapter.js";
 
 /**
@@ -55,6 +56,7 @@ export class HostedOutputError extends Error {
 export interface HostedEncoderOptions {
   readonly model: string;
   readonly thinkingDisplay?: "omitted" | "summarized";
+  readonly portableGptPlaceholders?: boolean;
   /** The pipeline omitted a conflicting reasoning prefix; reasoning must not follow. */
   readonly outputReasoningOmitted?: boolean;
 }
@@ -138,7 +140,7 @@ export class HostedMessagesEncoder {
     private readonly options: HostedEncoderOptions,
     private readonly sink: HostedBlockSink,
   ) {
-    this.#gpt = isGpt56Model(options.model);
+    this.#gpt = usesGptReasoning(options.model);
     this.#omitted = options.thinkingDisplay === "omitted";
   }
 
@@ -360,7 +362,7 @@ export class HostedMessagesEncoder {
     if (this.#omitted && this.#gpt) {
       segment.pendingSeen = true;
       segment.pendingText += text;
-      if (couldStillBeGpt56ReasoningPlaceholder(this.options.model, segment.pendingText)) return;
+      if (couldStillBeGptReasoningPlaceholder(this.options.model, segment.pendingText)) return;
       segment.pendingText = "";
       segment.pendingSeen = false;
       segment.omittedSeen = true;
@@ -377,7 +379,7 @@ export class HostedMessagesEncoder {
     if (!segment.reasoningStarted && this.#gpt) {
       segment.pendingSeen = true;
       segment.pendingText += text;
-      if (couldStillBeGpt56ReasoningPlaceholder(this.options.model, segment.pendingText)) return;
+      if (couldStillBeGptReasoningPlaceholder(this.options.model, segment.pendingText)) return;
       this.#flushPendingReasoning();
       return;
     }
@@ -391,8 +393,11 @@ export class HostedMessagesEncoder {
       return;
     }
     if (segment.pendingSeen) {
-      if (isGpt56ReasoningPlaceholder(this.options.model, segment.pendingText)) {
-        if (this.#omitted) {
+      if (
+        isGptReasoningPlaceholder(this.options.model, segment.pendingText) ||
+        (useGptPlaceholderToken(this.options.model, this.options) && segment.pendingText === "")
+      ) {
+        if (this.#omitted || useGptPlaceholderToken(this.options.model, this.options)) {
           segment.pendingText = "";
           segment.pendingSeen = false;
           segment.opaquePlaceholderSeen = true;
@@ -447,7 +452,7 @@ export class HostedMessagesEncoder {
 
   #reasoningEncrypted(token: string): void {
     const segment = this.#segment;
-    if (!this.#omitted) return;
+    if (!this.#omitted && !segment.omittedSeen) return;
     if (segment.redactedEmitted || segment.deferredRedacted.length > 0) return;
     if (!isProviderReplayToken(token)) {
       throw reasoningError("Upstream returned an invalid provider replay token");
@@ -522,7 +527,7 @@ export class HostedMessagesEncoder {
     const text = segment.pendingText;
     segment.pendingText = "";
     segment.pendingSeen = false;
-    if (isGpt56ReasoningPlaceholder(this.options.model, text)) {
+    if (isGptReasoningPlaceholder(this.options.model, text)) {
       throw reasoningError("Upstream placeholder thinking is missing its native signature");
     }
     this.#visibleReasoning(text);
@@ -662,6 +667,7 @@ export function anthropicHostedMessageResponse(
   const encoder = new HostedMessagesEncoder(
     {
       model,
+      ...(options.portableGptPlaceholders ? { portableGptPlaceholders: true } : {}),
       ...(options.thinkingDisplay !== undefined
         ? { thinkingDisplay: options.thinkingDisplay }
         : {}),
@@ -731,6 +737,7 @@ export function anthropicHostedSseAdapter(
   const encoder = new HostedMessagesEncoder(
     {
       model: options.model,
+      ...(options.portableGptPlaceholders ? { portableGptPlaceholders: true } : {}),
       ...(options.thinkingDisplay !== undefined
         ? { thinkingDisplay: options.thinkingDisplay }
         : {}),

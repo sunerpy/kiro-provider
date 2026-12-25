@@ -56,11 +56,12 @@ Run it by its absolute path or put `~/.local/bin` on `PATH`:
 ```sh
 kiroclaude
 kiroclaude --model fable
+kiroclaude --model 'gpt-6.2-astra[1m]' --effort max
 KIROCLAUDE_MODEL=sonnet KIROCLAUDE_EFFORT=high kiroclaude
 ```
 
 The launcher already maps the verified Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable
-5.2, Sol, Terra, and Luna defaults to `[1m]` and sets
+5.2, Astra, Sol, Terra, and Luna defaults to `[1m]` and sets
 `autoCompactWindow: 1000000`, compacting at 80% of the effective window unless
 you set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` yourself. Claude removes `[1m]` before
 sending the model ID.

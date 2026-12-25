@@ -130,6 +130,7 @@ const cases = effortMatrix
           env: {},
           expectedWindow: 1000000,
         },
+        { name: "launcher-astra", model: "gpt-6.2-astra[1m]", env: {}, expectedWindow: 1000000 },
         { name: "launcher-sol", model: "gpt-5.6-sol[1m]", env: {}, expectedWindow: 1000000 },
         { name: "launcher-terra", model: "gpt-5.6-terra[1m]", env: {}, expectedWindow: 1000000 },
         { name: "launcher-luna", model: "gpt-5.6-luna[1m]", env: {}, expectedWindow: 1000000 },

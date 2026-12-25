@@ -28,7 +28,7 @@
 
 ## 哪些模型和账号
 
-搜索只在 `gpt-5.6-sol` 和 `claude-opus-5.5`（包括它们按推理等级区分的名称）下、在 Kiro profile 位于 `us-east-1` 的账号上执行，这些是经过端到端测试的组合。其他模型会以 `unsupported_web_search_model` 失败；没有位于 `us-east-1` 的可用账号时，请求也会以同样的错误失败。
+搜索只在 `gpt-6.2-astra`、`gpt-5.6-sol` 和 `claude-opus-5.5`（包括它们按推理等级区分的名称）下、在 Kiro profile 位于 `us-east-1` 的账号上执行，这些是经过端到端测试的组合。其他模型会以 `unsupported_web_search_model` 失败；没有位于 `us-east-1` 的可用账号时，请求也会以同样的错误失败。
 
 ## Responses
 
@@ -69,7 +69,7 @@ Claude Code 的 WebSearch 工具发送的正是这种格式，因此无需额外
 
 - Responses：`external_web_access: false`（缓存搜索）、`web_search_preview`、`user_location`、`search_content_types`、`return_token_budget`、`include: ["web_search_call.results"]`，以及同时提供两种过滤列表。
 - Messages：`web_search_20250305` 之后的工具版本、`user_location`、代码执行调用方，以及同时提供两种域名列表。
-- 两者：用指定名称或 `required` 的工具选择强制使用该工具。`auto` 可以使用，`none` 不会搜索。
+- 除 [单工具 Messages 子请求](../../../readme/CONFIGURATION.zh-CN.md#联网搜索) 外，强制工具选择均不支持。`auto` 可以使用，`none` 不会搜索。
 
 ## 搜索历史
 
