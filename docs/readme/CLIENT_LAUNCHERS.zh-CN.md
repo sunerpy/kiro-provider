@@ -50,10 +50,11 @@ chmod 755 "$HOME/.local/bin/kiroclaude"
 ```sh
 kiroclaude
 kiroclaude --model fable
+kiroclaude --model 'gpt-6.2-astra[1m]' --effort max
 KIROCLAUDE_MODEL=sonnet KIROCLAUDE_EFFORT=high kiroclaude
 ```
 
-启动器已经为验证过的 Opus 5.5、Sonnet 5.5、Haiku 5.5、Fable 5.2、Sol、Terra、
+启动器已经为验证过的 Opus 5.5、Sonnet 5.5、Haiku 5.5、Fable 5.2、Astra、Sol、Terra、
 Luna 默认项配置 `[1m]` 与 `autoCompactWindow: 1000000`，并在有效窗口的 80% 处压缩
 （自行设置 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` 时以你的值为准）。Claude 发请求前去掉 `[1m]`。
 每个 Claude 模型既是对应内置家族行的指向，也是一行标名的 picker 行，Opus 5.5 是

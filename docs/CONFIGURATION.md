@@ -794,13 +794,25 @@ never starts, reads or borrows the Kiro CLI. Searches are real-time only.
 | Messages  | `web_search_20250305` named `web_search`; `max_uses`; `allowed_domains` or `blocked_domains` (optional path); `allowed_callers` omitted or `["direct"]`         | later tool versions (dynamic filtering, `response_inclusion`), `user_location`, code-execution callers, both domain lists together                                                                     |
 
 Only verified capability cells execute searches: `responses` and
-`anthropic-messages` with `gpt-5.6-sol` or `claude-opus-5.5` on accounts whose
+`anthropic-messages` with `gpt-6.2-astra`, `gpt-5.6-sol` or `claude-opus-5.5` on accounts whose
 profile region is `us-east-1`. Model aliases and effort suffixes share their
 model's cell. Other models fail with `unsupported_web_search_model`; when no
-usable account is in a verified region the request fails the same way. Forced
-or named hosted-tool choice stays unsupported; `tool_choice` `auto` and `none`
-work, and `none` never runs a search. Fast mode remains a typed rejection
+usable account is in a verified region the request fails the same way.
+`tool_choice` accepts `auto` and `none`. The latter never searches.
+On the verified models, Claude Code 2.1.354 also sends a separate Messages request with
+`thinking.type: "disabled"`, only `web_search_20250305` declared and
+`tool_choice: {"type":"tool","name":"web_search"}`. The gateway requires a
+search before any answer. A direct answer fails with HTTP 502 or an SSE error
+on a committed stream. Other forced choices remain unsupported. Fast mode remains a typed rejection
 (`service_tier` other than `auto`/`default`).
+
+Codex can send `x-kiro-web-search-mode: supported-models` with an optional,
+unfiltered live search declaration at the default context size. On a model
+outside the verified list, the gateway keeps declared client tools, omits the
+hosted search declaration, reports `x-kiro-web-search-mode: client-tools`, and
+logs `web_search_client_tools_only`. It never forwards queries to another
+provider. Without the opt-in, the usual typed rejection applies. The header
+does not enable a disabled gateway or authorize pending search calls.
 
 One public request owns one account lease and one Kiro conversation for all of
 its generations. Kiro receives the backend's own `tools/list` declaration

@@ -24,6 +24,15 @@ export function isGpt56Model(model: string): boolean {
   return GPT_56_MODEL.test(model);
 }
 
+export function isAstraModel(model: string): boolean {
+  return model.startsWith("gpt-6.2-astra") && stripModelSuffix(model) === "gpt-6.2-astra";
+}
+
+/** These Kiro models return signed ellipses and can sign after a tool call. */
+export function usesGptReasoning(model: string): boolean {
+  return isGpt56Model(model) || isAstraModel(model);
+}
+
 export function isKimiK3Model(model: string): boolean {
   try {
     return resolveModelVariant(model).wireId === "kimi-k3";
@@ -32,14 +41,14 @@ export function isKimiK3Model(model: string): boolean {
   }
 }
 
-export function isGpt56ReasoningPlaceholder(model: string, text: string): boolean {
-  if (!isGpt56Model(model)) return false;
+export function isGptReasoningPlaceholder(model: string, text: string): boolean {
+  if (!usesGptReasoning(model)) return false;
   const normalized = text.trim();
   return normalized === "..." || normalized === "…";
 }
 
-export function couldStillBeGpt56ReasoningPlaceholder(model: string, text: string): boolean {
-  if (!isGpt56Model(model)) return false;
+export function couldStillBeGptReasoningPlaceholder(model: string, text: string): boolean {
+  if (!usesGptReasoning(model)) return false;
   const normalized = text.trim();
   return (
     normalized === "" ||
@@ -118,6 +127,7 @@ export const VARIANT_BASE_ALLOWLIST = new Set<string>([
   "claude-sonnet-5-5",
   "claude-sonnet-4-6",
   "claude-haiku-5-5",
+  "gpt-6.2-astra",
   "gpt-5.6-sol",
   "gpt-5.6-terra",
   "gpt-5.6-luna",

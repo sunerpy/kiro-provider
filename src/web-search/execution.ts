@@ -308,6 +308,13 @@ export async function* hostedSearchEvents(
   let body = runtime.body;
   let replays = runtime.replays;
   let started = false;
+  const forcedSearch = session.declaration?.requireInitialSearch === true;
+  const missingSearch = () =>
+    new WebSearchError(
+      "Kiro did not start with the required web search",
+      "web_search_unavailable",
+      502,
+    );
 
   const finish = (finishReason: "stop" | "tool_calls" | "pause"): CanonicalOutputEventV2 =>
     v2("completed", {
@@ -319,6 +326,8 @@ export async function* hostedSearchEvents(
 
   while (generation !== undefined) {
     const current = generation;
+    // A pause_turn continuation already ran the forced search in the prelude.
+    const requireSearch = forcedSearch && !started && runtime.prelude.length === 0;
     generation = undefined;
     const generationKey = session.beginGeneration();
     if (started) yield v2("generation_started", { key: generationKey });
@@ -346,9 +355,12 @@ export async function* hostedSearchEvents(
         case "reasoning_signature":
         case "reasoning_redacted":
         case "reasoning_encrypted":
-          yield toV2(event);
+          // Forced requests require disabled thinking. Capture stays internal
+          // for signed upstream continuation through session.takeCapture().
+          if (!forcedSearch) yield toV2(event);
           continue;
         case "text_delta":
+          if (requireSearch && event.text.length > 0) throw missingSearch();
           text += event.text;
           for (const segment of scanner.push(event.text)) yield segmentEvent(segment, session);
           continue;
@@ -373,6 +385,11 @@ export async function* hostedSearchEvents(
     }
     for (const segment of scanner.flush()) yield segmentEvent(segment, session);
     const calls = [...group.values()].sort((left, right) => left.index - right.index);
+    if (
+      requireSearch &&
+      (calls.length === 0 || calls.some((call) => !session.isHostedWireName(call.name)))
+    )
+      throw missingSearch();
     if (calls.length === 0) {
       yield finish("stop");
       return;

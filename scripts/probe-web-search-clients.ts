@@ -5,7 +5,7 @@
  *     --base-url http://127.0.0.1:18879/ --provider-config <isolated config.json> \
  *     --root <persistent client state outside the repository> --phase first|resume \
  *     --out <evidence.json> [--managed-policy-copy <temporary policy copy>] \
- *     [--codex-bin codex] [--claude-bin claude]
+ *     [--codex-bin codex] [--claude-bin claude] [--model gpt-6.2-astra]
  *
  * A loopback capture proxy rejects the client's first generation request
  * (`KIRO_ISOLATION_GATE`) to prove the client reaches the probe port, then
@@ -64,6 +64,10 @@ function inputCounts(body: Json): Json {
     String(tool.type ?? "function"),
   );
   return {
+    effort:
+      (body.reasoning as Json | undefined)?.effort ??
+      (body.output_config as Json | undefined)?.effort ??
+      null,
     hosted_tool: tools.find((type) => type.startsWith("web_search")) ?? null,
     tool_count: tools.length,
     web_search_calls: count("web_search_call"),
@@ -219,7 +223,8 @@ async function main(): Promise<void> {
       return new Response(response.body, { status: response.status, headers: response.headers });
     },
   });
-  const proxyBase = `http://127.0.0.1:${proxy.port}`;
+  const capturePort = proxy.port;
+  const proxyBase = `http://127.0.0.1:${capturePort}`;
   const policyCopy = option("--managed-policy-copy");
   if (client === "claude") {
     requireCondition(policyCopy, "managed_policy_copy_required");
@@ -422,8 +427,8 @@ async function main(): Promise<void> {
     return id;
   }
 
-  const first = client === "codex" ? "gpt-5.6-sol" : "claude-opus-5-5";
-  const other = client === "codex" ? "claude-opus-5-5" : "gpt-5.6-sol";
+  const first = option("--model") ?? (client === "codex" ? "gpt-5.6-sol" : "claude-opus-5-5");
+  const other = first === "claude-opus-5-5" ? "gpt-5.6-sol" : "claude-opus-5-5";
   if (phase === "first") {
     await run("gate", first, "gate", { gate: true });
     requireCondition(gateHits > 0, "capture_proxy_gate_failed");
@@ -456,7 +461,7 @@ async function main(): Promise<void> {
         version,
         phase,
         gateway_port: Number(base.port),
-        capture_port: proxy.port,
+        capture_port: capturePort,
         runs,
       },
       null,

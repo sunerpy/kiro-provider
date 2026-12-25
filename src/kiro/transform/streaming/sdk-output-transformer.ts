@@ -5,10 +5,11 @@ import { assistantOutputFingerprint } from "../../../protocol/canonical.js";
 import { type CodeReference, parseCodeReferences } from "../../../protocol/code-references.js";
 import { CANONICAL_OUTPUT_VERSION, type CanonicalOutputEvent } from "../../../protocol/output.js";
 import {
-  couldStillBeGpt56ReasoningPlaceholder,
-  isGpt56Model,
-  isGpt56ReasoningPlaceholder,
+  couldStillBeGptReasoningPlaceholder,
+  isAstraModel,
+  isGptReasoningPlaceholder,
   reasoningPrefixModel,
+  usesGptReasoning,
 } from "../../models.js";
 import { type ReasoningReplayDecision, readReasoningPrefix } from "./reasoning-prefix.js";
 import { createReasoningSignatureObserver } from "./reasoning-signature-diagnostics.js";
@@ -142,7 +143,7 @@ export async function* transformSdkOutputStream(
   const bufferLateGptReasoning =
     options.bufferLateGptReasoning === true &&
     options.emitAnthropicReasoningMetadata === true &&
-    isGpt56Model(model);
+    usesGptReasoning(model);
   const bufferedAssistantEvents: BufferedAssistantEvent[] = [];
   let bufferedAssistantBytes = 0;
   let lateGptReasoningResolved = !bufferLateGptReasoning;
@@ -316,12 +317,13 @@ export async function* transformSdkOutputStream(
         );
       }
       const eventReasoningText = event.reasoningContentEvent?.text ?? "";
+      let astraSummarySuffix = false;
       const suppressLateGptPlaceholder =
         bufferLateGptReasoning &&
         assistantOutputStarted &&
         !lateGptReasoningResolved &&
         eventReasoningText.length > 0 &&
-        couldStillBeGpt56ReasoningPlaceholder(model, reasoning.text);
+        couldStillBeGptReasoningPlaceholder(model, reasoning.text);
 
       if (isCompletionMetadataEvent(event)) {
         completionWitness = "token-usage-metadata";
@@ -346,8 +348,17 @@ export async function* transformSdkOutputStream(
           bufferedAssistantEvents.length > 0 &&
           (reasoningStarted ||
             reasoning.text.length === 0 ||
-            isGpt56ReasoningPlaceholder(model, reasoning.text)) &&
+            isGptReasoningPlaceholder(model, reasoning.text)) &&
           reasoning.redactedChunks.length === 0;
+        // Astra can append a signed "..." after a tool call even when a real
+        // summary preceded it. Keep the complete signed text in capture and
+        // order this suffix before the signature for visible summaries.
+        astraSummarySuffix =
+          acceptsBufferedLateSignature &&
+          isAstraModel(model) &&
+          reasoningStarted &&
+          eventReasoningText === "..." &&
+          !suppressLateGptPlaceholder;
         if (lateSignature && !acceptsBufferedLateSignature) {
           throw new SdkStreamProtocolError(
             "Kiro emitted a reasoning signature after assistant output began",
@@ -358,7 +369,7 @@ export async function* transformSdkOutputStream(
           bufferLateGptReasoning &&
           assistantOutputStarted &&
           !lateGptReasoningResolved &&
-          ((!suppressLateGptPlaceholder && eventReasoningText.length > 0) ||
+          ((!suppressLateGptPlaceholder && !astraSummarySuffix && eventReasoningText.length > 0) ||
             (event.reasoningContentEvent?.redactedContent?.byteLength ?? 0) > 0)
         ) {
           throw new SdkStreamProtocolError(
@@ -368,6 +379,13 @@ export async function* transformSdkOutputStream(
         }
         if (acceptsBufferedLateSignature) {
           lateGptReasoningResolved = true;
+          if (astraSummarySuffix) {
+            yield {
+              canonicalOutputVersion: CANONICAL_OUTPUT_VERSION,
+              type: "reasoning_delta",
+              text: eventReasoningText,
+            };
+          }
           if (!reasoningStarted) {
             reasoningStarted = true;
             yield {
@@ -387,7 +405,7 @@ export async function* transformSdkOutputStream(
       }
 
       const reasoningText = event.reasoningContentEvent?.text;
-      if (reasoningText && !suppressLateGptPlaceholder) {
+      if (reasoningText && !suppressLateGptPlaceholder && !astraSummarySuffix) {
         reasoningStarted = true;
         yield {
           canonicalOutputVersion: CANONICAL_OUTPUT_VERSION,

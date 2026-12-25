@@ -656,12 +656,23 @@ export KIRO_PROVIDER_REASONING_REPLAY_KEYS='2026-08:<base64url-32-byte-key>,2026
 | Messages  | 名为 `web_search` 的 `web_search_20250305`；`max_uses`；`allowed_domains` 或 `blocked_domains`（可带路径）；`allowed_callers` 省略或为 `["direct"]`           | 更新的工具版本（动态过滤、`response_inclusion`）、`user_location`、代码执行 caller、两种域名列表同时出现                                                                                     |
 
 只有已验证的能力单元会执行搜索：`responses` 与 `anthropic-messages` 协议、
-`gpt-5.6-sol` 或 `claude-opus-5.5` 模型、profile 区域为 `us-east-1` 的账户。
+`gpt-6.2-astra`、`gpt-5.6-sol` 或 `claude-opus-5.5` 模型、profile 区域为 `us-east-1` 的账户。
 模型别名与 effort 后缀共享所属模型的单元。其他模型返回
 `unsupported_web_search_model`；没有任何可用账户位于已验证区域时同样如此。
-强制或指名的托管工具选择仍不支持；`tool_choice` 为 `auto`、`none` 均可，`none`
-保证不发起搜索。Fast 模式继续 typed rejection（`auto`/`default` 以外的
+`tool_choice` 可用 `auto` 和 `none`，后者不会发起搜索。
+上述模型还接受 Claude Code 2.1.354 的独立 Messages 搜索子请求。它须指定
+`thinking.type: "disabled"`，只声明 `web_search_20250305`，并使用
+`tool_choice: {"type":"tool","name":"web_search"}`。网关要求模型先发起搜索。
+直接回答会返回 HTTP 502，已建立的流会返回 SSE 错误。其他强制选择仍不支持。
+Fast 模式继续 typed rejection（`auto`/`default` 以外的
 `service_tier`）。
+
+Codex 可发送 `x-kiro-web-search-mode: supported-models`，仅适用于自动选择、
+没有域名过滤且上下文大小为默认值的实时搜索声明。切到未验证的模型时，
+网关保留已声明的客户端工具，移除托管搜索声明，返回
+`x-kiro-web-search-mode: client-tools`，并记录 `web_search_client_tools_only`。
+网关不会自行把查询发给其他服务。未指定该请求头时仍返回原有类型化错误。
+该请求头不能开启网关搜索，也不能授权待执行的搜索。
 
 一个公共请求的所有生成轮共用一个账户 lease 与一个 Kiro conversation。发给 Kiro
 的工具声明逐字取自后端 `tools/list`；每次搜索只执行一次，超时为

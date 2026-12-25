@@ -13,6 +13,7 @@ const PROBE_CONFIRMED_MAX_TOKENS_MODELS = new Set([
   "claude-opus-5.5",
 ]);
 const ADVISORY_ONLY_MAX_TOKENS_MODELS = new Set([
+  "gpt-6.2-astra",
   "gpt-5.6-sol",
   "gpt-5.6-terra",
   "gpt-5.6-luna",

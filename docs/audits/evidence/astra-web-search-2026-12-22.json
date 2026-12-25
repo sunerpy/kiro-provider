@@ -1,0 +1,354 @@
+{
+  "date": "2026-12-22",
+  "model": "gpt-6.2-astra",
+  "region": "us-east-1",
+  "base": "1d2ef08c1e39c49076b7dfaf9787ec47f6c29749",
+  "candidate_sha256": "6167e359a92218fb7c8d69afd94c0a313565f46a7739ad056883d28d266cd036",
+  "catalog": {
+    "input_tokens": 986000,
+    "output_tokens": 64000,
+    "input": ["text", "image"],
+    "default_effort": "medium",
+    "effort_levels": ["low", "medium", "high", "xhigh", "max"],
+    "codex_ultra_wire_effort": "max",
+    "claude_picker_context": 1000000
+  },
+  "effort_probe": [
+    {
+      "effort": "low",
+      "correct": true,
+      "sig": 0,
+      "late": false
+    },
+    {
+      "effort": "medium",
+      "correct": true,
+      "sig": 0,
+      "late": false
+    },
+    {
+      "effort": "high",
+      "correct": true,
+      "sig": 0,
+      "late": false
+    },
+    {
+      "effort": "xhigh",
+      "correct": true,
+      "sig": 0,
+      "late": false
+    },
+    {
+      "effort": "max",
+      "correct": true,
+      "sig": 1,
+      "late": true
+    }
+  ],
+  "preflight": {
+    "passed": 3861,
+    "failed": 0,
+    "line_coverage_percent": 96.16,
+    "warnings": 4
+  },
+  "final_client_checks": {
+    "claude-native": {
+      "exit_code": 0,
+      "google": 0,
+      "native": 1,
+      "correct": true,
+      "error": false,
+      "both_available": true,
+      "mcp_connected": true,
+      "stderr_chars": 0
+    },
+    "claude-google": {
+      "exit_code": 0,
+      "google": 1,
+      "native": 0,
+      "correct": true,
+      "error": false,
+      "both_available": true,
+      "mcp_connected": true,
+      "stderr_chars": 0
+    },
+    "native-gpt-6.2-astra": {
+      "kind": "native",
+      "model": "gpt-6.2-astra",
+      "exit_code": 0,
+      "google": [],
+      "items": {
+        "web_search": 1,
+        "agent_message": 1
+      },
+      "correct": true,
+      "error_types": []
+    },
+    "google-gpt-6.2-astra": {
+      "kind": "google",
+      "model": "gpt-6.2-astra",
+      "exit_code": 0,
+      "google": [["completed", false]],
+      "items": {
+        "mcp_tool_call": 1,
+        "agent_message": 1
+      },
+      "correct": true,
+      "error_types": []
+    },
+    "fallback-claude-fable-5-2": {
+      "kind": "fallback",
+      "model": "claude-fable-5-2",
+      "exit_code": 0,
+      "google": [["completed", false]],
+      "items": {
+        "mcp_tool_call": 1,
+        "agent_message": 1
+      },
+      "correct": true,
+      "error_types": []
+    },
+    "auto-fallback-claude-fable-5-2": {
+      "kind": "fallback",
+      "model": "claude-fable-5-2",
+      "exit_code": 0,
+      "google": [["completed", false]],
+      "items": {
+        "mcp_tool_call": 1,
+        "agent_message": 1
+      },
+      "correct": true,
+      "error_types": []
+    }
+  },
+  "final_search_runs": {
+    "final-astra-first": {
+      "version": "2.1.354 (Claude Code)",
+      "runs": [
+        {
+          "case": "search",
+          "exit_code": 1,
+          "http_200": 17,
+          "requests": 17,
+          "stream_errors": 0,
+          "citation_events": 18,
+          "client_search_items": 11,
+          "final_text": false,
+          "client_error": true,
+          "marker": false
+        }
+      ]
+    },
+    "final-sol-first": {
+      "version": "2.1.354 (Claude Code)",
+      "runs": [
+        {
+          "case": "search",
+          "exit_code": 0,
+          "http_200": 26,
+          "requests": 26,
+          "stream_errors": 0,
+          "citation_events": 10,
+          "client_search_items": 20,
+          "final_text": true,
+          "client_error": false,
+          "marker": false
+        }
+      ]
+    }
+  },
+  "intermediate_probes": {
+    "35022a9c8d69f8a7e52e3196402d8de20db43fe1a69e90690a4534e74eb0fe9a": {
+      "codex_first": {
+        "version": "codex-cli 0.179.0",
+        "runs": [
+          {
+            "case": "search",
+            "exit_code": 0,
+            "http_200": 2,
+            "requests": 2,
+            "stream_errors": 0,
+            "citation_events": 4,
+            "client_search_items": 3,
+            "final_text": true,
+            "client_error": false,
+            "marker": false
+          },
+          {
+            "case": "client-tool",
+            "exit_code": 0,
+            "http_200": 2,
+            "requests": 2,
+            "stream_errors": 0,
+            "citation_events": 4,
+            "client_search_items": 2,
+            "final_text": true,
+            "client_error": false,
+            "marker": true
+          }
+        ]
+      },
+      "codex_resume": {
+        "version": "codex-cli 0.179.0",
+        "runs": [
+          {
+            "case": "resume",
+            "exit_code": 0,
+            "http_200": 1,
+            "requests": 1,
+            "stream_errors": 0,
+            "citation_events": 4,
+            "client_search_items": 0,
+            "final_text": true,
+            "client_error": false,
+            "marker": false
+          },
+          {
+            "case": "effort-switch",
+            "exit_code": 0,
+            "http_200": 1,
+            "requests": 1,
+            "stream_errors": 0,
+            "citation_events": 4,
+            "client_search_items": 0,
+            "final_text": true,
+            "client_error": false,
+            "marker": false
+          },
+          {
+            "case": "model-switch",
+            "exit_code": 0,
+            "http_200": 1,
+            "requests": 1,
+            "stream_errors": 0,
+            "citation_events": 4,
+            "client_search_items": 0,
+            "final_text": true,
+            "client_error": false,
+            "marker": false
+          },
+          {
+            "case": "client-tool-resume",
+            "exit_code": 0,
+            "http_200": 1,
+            "requests": 1,
+            "stream_errors": 0,
+            "citation_events": 4,
+            "client_search_items": 0,
+            "final_text": true,
+            "client_error": false,
+            "marker": true
+          }
+        ]
+      },
+      "sdk_first_passed": 6,
+      "sdk_resume_passed": 18,
+      "tamper_rejections": 4,
+      "cited_json_and_sse": [
+        {
+          "case": "responses:gpt-6.2-astra:search:json",
+          "citations": 1
+        },
+        {
+          "case": "responses:gpt-6.2-astra:search:stream",
+          "citations": 1
+        },
+        {
+          "case": "messages:gpt-6.2-astra:search:json",
+          "citations": 2
+        },
+        {
+          "case": "messages:gpt-6.2-astra:search:stream",
+          "citations": 2
+        }
+      ]
+    },
+    "c767a3ae6321ec9d6ab04e68dc0bcbbc9d965e16c90f1e2e667cd13722da9625": {
+      "claude_first": {
+        "version": "2.1.354 (Claude Code)",
+        "runs": [
+          {
+            "case": "search",
+            "exit_code": 0,
+            "http_200": 9,
+            "requests": 9,
+            "stream_errors": 0,
+            "citation_events": 6,
+            "client_search_items": 5,
+            "final_text": true,
+            "client_error": false,
+            "marker": false
+          }
+        ]
+      },
+      "claude_resume": {
+        "version": "2.1.354 (Claude Code)",
+        "runs": [
+          {
+            "case": "resume",
+            "exit_code": 0,
+            "http_200": 1,
+            "requests": 1,
+            "stream_errors": 0,
+            "citation_events": 0,
+            "client_search_items": 0,
+            "final_text": true,
+            "client_error": false,
+            "marker": false
+          },
+          {
+            "case": "effort-switch",
+            "exit_code": 0,
+            "http_200": 1,
+            "requests": 1,
+            "stream_errors": 0,
+            "citation_events": 0,
+            "client_search_items": 0,
+            "final_text": true,
+            "client_error": false,
+            "marker": false
+          },
+          {
+            "case": "model-switch",
+            "exit_code": 0,
+            "http_200": 1,
+            "requests": 1,
+            "stream_errors": 0,
+            "citation_events": 0,
+            "client_search_items": 0,
+            "final_text": true,
+            "client_error": false,
+            "marker": false
+          }
+        ]
+      }
+    },
+    "9cdf65c2ca3a6aec4402b7f2e58ea63ff3d8afae11654f191889c3b9476107eb": {
+      "opus_first": {
+        "version": "2.1.354 (Claude Code)",
+        "runs": [
+          {
+            "case": "search",
+            "exit_code": 0,
+            "http_200": 6,
+            "requests": 6,
+            "stream_errors": 0,
+            "citation_events": 25,
+            "client_search_items": 3,
+            "final_text": true,
+            "client_error": false,
+            "marker": false
+          }
+        ]
+      }
+    }
+  },
+  "backend": {
+    "observed_negative_max_verbatim_word_limit": true,
+    "negative_limit_rejected": true,
+    "final_rpc_outcomes": {
+      "success": 18,
+      "result_schema_mismatch": 15
+    }
+  }
+}

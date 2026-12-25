@@ -35,7 +35,7 @@ import {
   responseInProgress,
   webSearchCallProgress,
 } from "./events.js";
-import { couldStillBeGpt56ReasoningPlaceholder, isGpt56ReasoningPlaceholder } from "./reasoning.js";
+import { couldStillBeGptReasoningPlaceholder, isGptReasoningPlaceholder } from "./reasoning.js";
 import {
   type MessageOutputItem,
   type OutputTextContent,
@@ -281,7 +281,7 @@ export class HostedResponsesEncoder {
     const run = this.#reasoning;
     this.#reasoning = undefined;
     if (run !== undefined) {
-      if (!run.emitted && isGpt56ReasoningPlaceholder(this.options.model, run.text)) {
+      if (!run.emitted && isGptReasoningPlaceholder(this.options.model, run.text)) {
         if (this.#token !== undefined) this.#reserved.push(this.#announceOpaque(run.id));
       } else {
         this.#startReasoning(run);
@@ -612,7 +612,7 @@ export class HostedResponsesEncoder {
           sequenceNumber: sequence,
         }),
       );
-    } else if (!couldStillBeGpt56ReasoningPlaceholder(this.options.model, run.text)) {
+    } else if (!couldStillBeGptReasoningPlaceholder(this.options.model, run.text)) {
       this.#startReasoning(run);
     }
   }
@@ -657,7 +657,7 @@ export class HostedResponsesEncoder {
   }
 
   #finishReasoning(run: ReasoningRun): void {
-    if (isGpt56ReasoningPlaceholder(this.options.model, run.text)) {
+    if (isGptReasoningPlaceholder(this.options.model, run.text)) {
       if (!this.#defer) return;
       const token = this.#claimToken();
       if (token === undefined) return;

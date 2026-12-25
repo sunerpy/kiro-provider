@@ -329,6 +329,7 @@ describe.skipIf(process.platform === "win32")("kiroclaude Linux scripts", () => 
       "claude-sonnet-5-5[1m]",
       "claude-haiku-5-5[1m]",
       "claude-fable-5-2[1m]",
+      "gpt-6.2-astra[1m]",
       "gpt-5.6-sol[1m]",
       "gpt-5.6-terra[1m]",
       "gpt-5.6-luna[1m]",
@@ -340,6 +341,7 @@ describe.skipIf(process.platform === "win32")("kiroclaude Linux scripts", () => 
         KIROCLAUDE_SONNET_MODEL: "custom-sonnet",
         KIROCLAUDE_HAIKU_MODEL: "custom-haiku",
         KIROCLAUDE_KIRO_FABLE_MODEL: "custom-fable",
+        KIROCLAUDE_ASTRA_MODEL: "custom-astra",
         KIROCLAUDE_SOL_MODEL: "custom-sol",
       },
     });
@@ -358,6 +360,7 @@ describe.skipIf(process.platform === "win32")("kiroclaude Linux scripts", () => 
       "custom-sonnet",
       "custom-haiku",
       "custom-fable",
+      "custom-astra",
       "custom-sol",
       "gpt-5.6-terra[1m]",
       "gpt-5.6-luna[1m]",
@@ -486,6 +489,12 @@ describe.skipIf(process.platform === "win32")("kiroclaude Linux scripts", () => 
           model: "claude-fable-5-2[1m]",
           label: "Claude Fable 5.2",
           description: "Kiro Claude Fable preview",
+          behavesAs: "claude-opus-5",
+        },
+        {
+          model: "gpt-6.2-astra[1m]",
+          label: "GPT-6.2 Astra",
+          description: "Kiro GPT 6.2",
           behavesAs: "claude-opus-5",
         },
         {

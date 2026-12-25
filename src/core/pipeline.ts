@@ -34,10 +34,10 @@ import {
   supportsForcedOmittedThinkingDisplay,
 } from "../kiro/effort.js";
 import {
-  isGpt56Model,
+  usesGptReasoning,
   isKimiK3Model,
-  resolveModelVariant,
   supportsReasoningPrefixOmission,
+  resolveModelVariant,
 } from "../kiro/models.js";
 import type { ReasoningReplayDecision } from "../kiro/transform/streaming/reasoning-prefix.js";
 import { boundedCleanup, runCleanupSteps } from "./stream-cleanup.js";
@@ -1113,8 +1113,9 @@ function reasoningCaptureOptions(
   const emitAnthropicReasoningMetadata = canonical.protocol === "anthropic-messages";
   const bufferLateGptReasoning =
     emitAnthropicReasoningMetadata &&
-    canonical.thinking?.enabled === true &&
-    isGpt56Model(canonical.model);
+    (canonical.thinking?.enabled === true ||
+      options.hostedSearch?.declaration?.requireInitialSearch === true) &&
+    usesGptReasoning(canonical.model);
   const prefetchOmittedReasoning =
     options.reasoningPrefixOmission !== false &&
     emitAnthropicReasoningMetadata &&

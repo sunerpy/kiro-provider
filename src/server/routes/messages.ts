@@ -227,6 +227,9 @@ export async function handleMessages(
   );
   let compatibility: AnthropicCompatibilityOptions = {
     clientToolSearch: adapted.value.clientToolSearch,
+    portableGptPlaceholders:
+      config.reasoning_replay_token_format === "portable-v2" &&
+      dependencies.reasoningReplayStore !== undefined,
     ...(adapted.value.thinkingDisplayMode !== undefined
       ? { thinkingDisplayMode: adapted.value.thinkingDisplayMode }
       : {}),

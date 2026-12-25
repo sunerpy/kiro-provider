@@ -109,6 +109,7 @@ if [ "$backend" = kiro ]; then
   # unlike Haiku 4.5, which rejected additionalModelRequestFields.
   haiku_model=${KIROCLAUDE_HAIKU_MODEL:-claude-haiku-5-5[1m]}
   kiro_fable_model=${KIROCLAUDE_KIRO_FABLE_MODEL:-claude-fable-5-2[1m]}
+  astra_model=${KIROCLAUDE_ASTRA_MODEL:-gpt-6.2-astra[1m]}
   sol_model=${KIROCLAUDE_SOL_MODEL:-gpt-5.6-sol[1m]}
   terra_model=${KIROCLAUDE_TERRA_MODEL:-gpt-5.6-terra[1m]}
   luna_model=${KIROCLAUDE_LUNA_MODEL:-gpt-5.6-luna[1m]}
@@ -160,7 +161,7 @@ PY
     resolve_effort "${KIROCLAUDE_EFFORT:-ultra}"
   fi
 
-  settings=$(python3 - "$helper" "$base_url" "$model" "$resolved_effort" "$resolved_ultracode" "$permission_mode" "$skip_dangerous_prompt" "$opus_model" "$sonnet_model" "$haiku_model" "$kiro_fable_model" "$sol_model" "$terra_model" "$luna_model" <<'PY'
+  settings=$(python3 - "$helper" "$base_url" "$model" "$resolved_effort" "$resolved_ultracode" "$permission_mode" "$skip_dangerous_prompt" "$opus_model" "$sonnet_model" "$haiku_model" "$kiro_fable_model" "$astra_model" "$sol_model" "$terra_model" "$luna_model" <<'PY'
 import json
 import hashlib
 import os
@@ -180,6 +181,7 @@ from urllib.parse import urlsplit
     sonnet,
     haiku,
     fable,
+    astra,
     sol,
     terra,
     luna,
@@ -191,7 +193,7 @@ if parsed.query or parsed.fragment or parsed.path.rstrip("/"):
     raise SystemExit("kiroclaude: KIROCLAUDE_BASE_URL must be the gateway root, without /v1 or another path")
 if not all(
     value.strip()
-    for value in (model, opus, sonnet, haiku, fable, sol, terra, luna)
+    for value in (model, opus, sonnet, haiku, fable, astra, sol, terra, luna)
 ):
     raise SystemExit("kiroclaude: model settings must not be empty")
 if effort not in {"", "low", "medium", "high", "xhigh"}:
@@ -217,6 +219,7 @@ settings = {
             {"model": sonnet, "label": "Claude Sonnet 5.5", "description": "Kiro Claude balanced", "behavesAs": "claude-opus-5"},
             {"model": haiku, "label": "Claude Haiku 5.5", "description": "Kiro Claude fast", "behavesAs": "claude-opus-5"},
             {"model": fable, "label": "Claude Fable 5.2", "description": "Kiro Claude Fable preview", "behavesAs": "claude-opus-5"},
+            {"model": astra, "label": "GPT-6.2 Astra", "description": "Kiro GPT 6.2", "behavesAs": "claude-opus-5"},
             {"model": sol, "label": "GPT-5.6 Sol", "description": "Kiro GPT flagship", "behavesAs": "claude-opus-5"},
             {"model": terra, "label": "GPT-5.6 Terra", "description": "Kiro GPT balanced", "behavesAs": "claude-opus-5"},
             {"model": luna, "label": "GPT-5.6 Luna", "description": "Kiro GPT efficient", "behavesAs": "claude-opus-5"},

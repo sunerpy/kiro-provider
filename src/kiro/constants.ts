@@ -104,6 +104,7 @@ export const MODEL_MAPPING: Record<string, string> = {
   "minimax-m2.5": "minimax-m2.5",
   "minimax-m2.1": "minimax-m2.1",
   "qwen3-coder-next": "qwen3-coder-next",
+  "gpt-6.2-astra": "gpt-6.2-astra",
   // OpenAI GPT 5.6 — probe-confirmed (200, us-east-1); other naming guesses 400.
   // Effort variants (-low..-max) are parsed by resolveModelVariant, not mapped here.
   "gpt-5.6-sol": "gpt-5.6-sol",
@@ -160,6 +161,7 @@ export const MODEL_CONTEXT_LIMITS: Record<string, number> = {
   "minimax-m2.5": 196000,
   "minimax-m2.1": 196000,
   "qwen3-coder-next": 256000,
+  "gpt-6.2-astra": 986000,
   "gpt-5.6-sol": GPT_56_PROMPT_TOKEN_LIMIT,
   "gpt-5.6-terra": GPT_56_PROMPT_TOKEN_LIMIT,
   "gpt-5.6-luna": GPT_56_PROMPT_TOKEN_LIMIT,

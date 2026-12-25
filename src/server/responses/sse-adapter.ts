@@ -39,7 +39,7 @@ import {
   responseFailed,
   responseInProgress,
 } from "./events.js";
-import { couldStillBeGpt56ReasoningPlaceholder, isGpt56ReasoningPlaceholder } from "./reasoning.js";
+import { couldStillBeGptReasoningPlaceholder, isGptReasoningPlaceholder } from "./reasoning.js";
 import {
   outputTextContent,
   type ResponseRequestConfiguration,
@@ -377,7 +377,7 @@ export function responsesSseAdapter(pipelineResponse: Response, options: Adapter
     return reasoningEncryptedContent;
   };
   const finishReasoning = (run: ReasoningRun): void => {
-    if (isGpt56ReasoningPlaceholder(options.model, run.text)) {
+    if (isGptReasoningPlaceholder(options.model, run.text)) {
       if (!options.includeEncryptedReasoning && !options.captureEncryptedReasoning) return;
       const encryptedContent = claimEncryptedContent();
       if (encryptedContent === undefined) return;
@@ -498,7 +498,7 @@ export function responsesSseAdapter(pipelineResponse: Response, options: Adapter
               sequenceNumber: sequence,
             }),
           );
-        } else if (!couldStillBeGpt56ReasoningPlaceholder(options.model, run.text)) {
+        } else if (!couldStillBeGptReasoningPlaceholder(options.model, run.text)) {
           startReasoning(run);
         }
         return;

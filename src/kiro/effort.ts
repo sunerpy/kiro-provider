@@ -14,10 +14,15 @@ function isEffort(value: unknown): value is Effort {
 /**
  * OpenAI GPT models (Kiro proxies these via Mantle). They accept the effort enum
  * through a DIFFERENT wire field than Claude — see buildEffortRequestFields.
- * All five levels (incl. xhigh/max) are probe-confirmed: credit usage scales
+ * Astra accepts all five levels, default medium. For 5.6, credit usage scales
  * monotonically low<medium<high<xhigh<max (.omo/evidence/task-gpt56-effort-probe.txt).
  */
-const GPT_REASONING_MODELS = new Set(["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]);
+const GPT_REASONING_MODELS = new Set([
+  "gpt-6.2-astra",
+  "gpt-5.6-sol",
+  "gpt-5.6-terra",
+  "gpt-5.6-luna",
+]);
 const KIMI_K3_EFFORT_LEVELS: readonly Effort[] = ["low", "high", "max"];
 const FOUR_EFFORT_LEVELS: readonly Effort[] = ["low", "medium", "high", "max"];
 
