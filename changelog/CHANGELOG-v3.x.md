@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.12.0](https://github.com/sunerpy/kiro-provider/compare/v3.11.0...v3.12.0) (2026-12-25)
+
+
+### Features
+
+* **claude:** 支持 Claude Code 工具按需加载 ([#159](https://github.com/sunerpy/kiro-provider/issues/159)) ([87966ed](https://github.com/sunerpy/kiro-provider/commit/87966ed2184f54b9aa2bd8b605fc2130dc6fe741))
+* **models:** 新增 GPT 6.2 Astra 并支持 Claude Code 指定联网搜索 ([#169](https://github.com/sunerpy/kiro-provider/issues/169)) ([2cfef0f](https://github.com/sunerpy/kiro-provider/commit/2cfef0f36512bec772ae9ab230aa31734b695526))
+
+
+### Bug Fixes
+
+* **claude:** 修复 Fable 5.2 与 Opus 5.5 推理前导空帧导致的 502 ([#168](https://github.com/sunerpy/kiro-provider/issues/168)) ([7e88405](https://github.com/sunerpy/kiro-provider/commit/7e88405f05ee4eafa89110baf9b4650453038b07))
+
 ## [3.11.0](https://github.com/sunerpy/kiro-provider/compare/v3.10.1...v3.11.0) (2026-12-01)
 
 
