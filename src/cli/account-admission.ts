@@ -23,6 +23,17 @@ export function normalizeStartUrl(value: string | undefined): string | undefined
   const url = new URL(value.trim());
   url.hash = "";
   url.search = "";
+  const isBarePortalStartUrl =
+    url.hostname === "identitycenter.amazonaws.com" ||
+    url.hostname.endsWith(".portal.amazonaws.com") ||
+    url.hostname.endsWith(".app.aws");
+  if (isBarePortalStartUrl) {
+    // ssoins-* Identity Center instances are addressed by a bare portal or
+    // identitycenter URL; the SSO OIDC device authorization endpoint rejects
+    // a "/start" suffix on those hosts (probed 2026-12-17, see #162).
+    url.pathname = url.pathname.replace(/\/start\/?$/, "").replace(/\/+$/, "");
+    return url.toString().replace(/\/+$/, "");
+  }
   url.pathname = `${url.pathname.replace(/\/start\/?$/, "").replace(/\/+$/, "")}/start`;
   return url.toString();
 }

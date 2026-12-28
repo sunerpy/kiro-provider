@@ -161,6 +161,10 @@ Kiro CLI 使用的固定 Builder ID service profile，并把运行请求发往 `
 control plane `us-east-1` 与 `eu-central-1`；`oidcRegion` 保存 token 签发区域，
 `region` 从选中 profile ARN 推导。发现失败或显式 ARN 无效时，会在打开数据库前
 fail closed，且绝不会降级使用 Builder ID service profile。
+以裸 portal URL（`https://ssoins-….<region>.portal.amazonaws.com`、
+`https://ssoins-….portal.<region>.app.aws`）或 `identitycenter.amazonaws.com`
+URL 寻址的实例不使用 `/start` 后缀——这些形式会原样传入设备授权流程，
+误加的尾部 `/start` 会被去除。
 
 若后续用量请求失败（例如离线），记录会以占位邮箱
 `builder-id@aws.amazon.com` 保存并打印警告，之后执行 `accounts refresh --all`
