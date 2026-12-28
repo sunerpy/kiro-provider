@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.12.1](https://github.com/sunerpy/kiro-provider/compare/v3.12.0...v3.12.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **responses:** 修复 Astra 额度耗尽时无法换号回放与 Codex 子代理回放失败 ([#170](https://github.com/sunerpy/kiro-provider/issues/170)) ([4f94b69](https://github.com/sunerpy/kiro-provider/commit/4f94b69014aaa4cea5edff72243220050c09de1e))
+
 ## [3.12.0](https://github.com/sunerpy/kiro-provider/compare/v3.11.0...v3.12.0) (2026-12-25)
 
 
