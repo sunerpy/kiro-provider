@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-28",
+  "protocol": "responses",
+  "model": "gpt-6.2-astra",
+  "effort": "max",
+  "live_portability": {
+    "probe": "scripts/probe-replay-portability.ts",
+    "runtime_protocol": "codewhisperer",
+    "operation": "GenerateAssistantResponse",
+    "region": "us-east-1",
+    "replay_kind": "reasoning_text",
+    "same_profile": true,
+    "different_accounts": true,
+    "new_conversation": true,
+    "reasoning_challenge": true,
+    "runs": [
+      {
+        "empty_reasoning_text": false,
+        "first_tool_count": 1,
+        "second_tool_count": 0,
+        "passed": true
+      },
+      {
+        "empty_reasoning_text": false,
+        "first_tool_count": 1,
+        "second_tool_count": 0,
+        "passed": true
+      },
+      {
+        "empty_reasoning_text": false,
+        "first_tool_count": 1,
+        "second_tool_count": 0,
+        "passed": true
+      }
+    ],
+    "preliminary_without_challenge": {
+      "passed": 2,
+      "no_first_turn_signature": 1
+    }
+  },
+  "codex_fork": {
+    "probe": "scripts/probe-codex-fork-replay.ts",
+    "codex_version": "0.179.0",
+    "preset": "ultra",
+    "upstream": "synthetic_sdk",
+    "before": {
+      "fork_status": 400,
+      "code": "invalid_reasoning_replay",
+      "cases": 2
+    },
+    "after": [
+      {
+        "summary_items": 0,
+        "requests": 3,
+        "completed": 3,
+        "parent_signature_preserved": true,
+        "child_signature_preserved": true,
+        "fork_status": 200
+      },
+      {
+        "summary_items": 1,
+        "requests": 3,
+        "completed": 3,
+        "parent_signature_preserved": true,
+        "child_signature_preserved": true,
+        "fork_status": 200
+      }
+    ]
+  },
+  "offline_session_check": {
+    "upstream": "synthetic_sdk",
+    "initial_quota_failure": {
+      "http_status": 402,
+      "raw_frames": 0
+    },
+    "child_threads": 11,
+    "initial_child_rejections": 4,
+    "signed_items_verified": {
+      "parent": 262,
+      "affected_children": [32, 129, 171, 214]
+    },
+    "same_profile_simulated_failovers": 5,
+    "signed_items_dropped": 0,
+    "client_retry_wait_hours_after_402": [24, 22.5],
+    "second_session": {
+      "child_threads": 10,
+      "initial_child_rejections": 1,
+      "signed_items_verified": {
+        "parent": 180,
+        "affected_children": [8]
+      }
+    }
+  },
+  "hosted_search_snapshot": {
+    "pre_fix_reachable_for": [
+      "signed_histories_in_verified_portable_cells",
+      "histories_without_owner_bound_reasoning"
+    ],
+    "astra_signed_reachable_after": "same_profile_cell",
+    "owner_quota_exhausted": {
+      "status": 503,
+      "code": "web_search_replay_owner_unavailable",
+      "waited_for_quota_recheck": false
+    },
+    "same_profile_other_account": {
+      "status": 503,
+      "upstream_requests": 0
+    }
+  },
+  "local_cutover": {
+    "sessions": 2,
+    "resumed_requests_completed": [31, 18],
+    "resumed_requests_failed": 0
+  }
+}

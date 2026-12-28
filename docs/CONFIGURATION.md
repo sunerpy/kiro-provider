@@ -642,6 +642,7 @@ signed `reasoning_text` only in the following verified cells. All require
 | ------------------ | ----------------- | ----------------------------------- |
 | Responses          | GPT-5.6 Sol       | KiroRuntime                         |
 | Responses          | GPT-5.6 Sol       | CodeWhisperer                       |
+| Responses          | GPT-6.2 Astra     | CodeWhisperer, same profile only    |
 | Anthropic Messages | Claude Sonnet 5   | KiroRuntime                         |
 | Anthropic Messages | Claude Opus 5     | KiroRuntime                         |
 | Anthropic Messages | Claude Opus 5.5   | KiroRuntime                         |
@@ -663,6 +664,14 @@ bun run scripts/probe-replay-portability.ts --confirm \
   --model claude-sonnet-5.5 --effort max --reasoning-challenge
 ```
 
+On 2026-12-28, `gpt-6.2-astra` passed [three consecutive A→B probes](audits/evidence/astra-responses-replay-2026-12-28.json) with
+`--runtime-protocol codewhisperer --effort max --reasoning-challenge`.
+Both accounts shared one profile. If the original account runs out of quota
+before Kiro accepts a request, the gateway can replay the signed history on
+another eligible account with that profile. Declaring `web_search` still
+allows this switch. Restoring a hosted search snapshot binds the request to
+its original account and conversation.
+
 `--reasoning-challenge` makes models that would call the tool without reasoning
 produce a signed block first. If a migrated signature is ever rejected
 upstream, the failure surfaces as an error on that replay; set
@@ -672,16 +681,17 @@ make it unavailable, as happened to the evidence accounts on 2026-11-26.
 
 The request protocol and projected runtime operation must match the mint
 envelope, and the target account must resolve to the same effective region
-with a profile. The CodeWhisperer cell covers the stateless Responses route,
+with a profile. The CodeWhisperer cells cover the stateless Responses route,
 where `v3-auto` selects `legacy-user-prefix` for encrypted reasoning history.
 Redacted reasoning, legacy tokens without the opt-in below, Terra, Luna,
 other regions, and every unlisted combination remain owner-bound. `strict`
 disables all migration.
 
-Same-profile cells (Fable 5.1 and 5.2, Sonnet 5.5, Haiku 5.5) additionally
-require the exact authenticated mint profile ARN on the target account. Fable's
-signed blocks also require an unchanged historical system/tools/message prefix. Migration does not authorize rewriting that
-prefix, removing signed reasoning, or sharing a cache across accounts.
+Same-profile cells (Astra, Fable 5.1 and 5.2, Sonnet 5.5, Haiku 5.5) require
+the target account's profile ARN to match the authenticated profile ARN in
+the `portable-v2` token exactly. Fable's signed blocks also require an
+unchanged historical system/tools/message prefix. Migration does not authorize
+rewriting that prefix, removing signed reasoning, or sharing a cache across accounts.
 
 New replay records authenticate the instruction-projection version. When a
 pre-fix Fable `kr2_` record proves a Messages/KiroRuntime origin, the gateway
@@ -724,10 +734,10 @@ idle TTL, and pre-release `kr2_` uses its persisted transition cutoff. Neither
 format authenticates the mint protocol/region/profile/operation. Enabling this
 switch attests that those missing dimensions match the current owner row and
 request; the gateway cannot reconstruct the original mint provenance.
-Admission remains limited to the verified runtime/profile cells above except
-Fable, which requires authenticated mint provenance,
-with `reasoning_replay_account_failover: "verified"`. Redacted reasoning, Chat
-hash replay, `safe` projection, and every unlisted cell remain owner-bound.
+This switch requires `reasoning_replay_account_failover: "verified"` and
+excludes all same-profile cells because legacy tokens cannot prove the
+original profile ARN. Redacted reasoning, Chat hash replay, `safe` projection,
+and every unlisted cell remain owner-bound.
 The default is `strict`; global `strict` also disables this recovery switch.
 Eligible histories can move to a healthy account when their owner becomes
 unavailable, preserving signed reasoning and complete output. A request that

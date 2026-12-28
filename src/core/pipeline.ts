@@ -559,10 +559,13 @@ function replayLockedSelectionResult(
 ): SelectionOutcome {
   const bound = accounts.find((account) => account.id === state.boundAccountId);
   if (state.replayState.lockReason === "web_search") {
-    // A pending hosted call can only continue on its owner; report it as such.
+    // Hosted snapshots pin the owner. An exhausted account's timestamp
+    // schedules a usage probe, not a rate-limit reset that a wait can clear.
     const now = Date.now();
     const waitMs =
-      bound?.isHealthy && bound.rateLimitResetTime > now
+      bound?.isHealthy &&
+      !isQuotaExhausted(bound, overagePolicy(options)) &&
+      bound.rateLimitResetTime > now
         ? bound.rateLimitResetTime - now
         : undefined;
     const remainingMs = options.config.request_timeout_ms - (now - state.startedAt);
@@ -767,6 +770,10 @@ const VERIFIED_PORTABLE_REPLAY_CELLS = new Set([
 ]);
 
 const VERIFIED_SAME_PROFILE_REPLAY_CELLS = new Set([
+  // 2026-12-28: Astra at max passed 3/3 signed tool-result replays on a
+  // second account in a fresh conversation. Only CodeWhisperer and the same
+  // authenticated mint profile were exercised (probe-replay-portability.ts).
+  "responses:gpt-6.2-astra:us-east-1:codewhisperer:profile:reasoning_text",
   // 2026-09-17: Fable 5.1, max/xhigh, stable system/tools/message prefix:
   // A -> B/new-conversation plus another tool-history turn passed; tampering
   // with the signature was rejected. The probe covered one shared profile.
