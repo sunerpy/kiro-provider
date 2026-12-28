@@ -575,6 +575,75 @@ describe("Responses stored continuation", () => {
     expect(fixture.inputs).toHaveLength(2);
   });
 
+  test("a signed Astra search snapshot stays owner-bound without sleeping until quota recheck", async () => {
+    const f = webSearchFixture([
+      reasoned("search-signature", searchCallGeneration(QUERY)),
+      reasoned("answer-signature", textGeneration(FINAL_TEXT)),
+    ]);
+    try {
+      const user = { role: "user", content: "What is new?" };
+      const model = "gpt-6.2-astra";
+      const first = await json(await f.post("/v1/responses", body([user], { model })));
+      expect(first.output.filter((item) => item.type === "reasoning")).toHaveLength(2);
+      f.account.usedCount = f.account.limitCount = 100;
+      f.account.rateLimitResetTime = Date.now() + 3_000;
+      // A quota probe timestamp is not a rate-limit reset. Waiting for it
+      // would lose this request to the client's shorter deadline.
+      const second = await f.post(
+        "/v1/responses",
+        body([user, ...codexReplay(first.output), user], { model, stream: true }),
+        { signal: AbortSignal.timeout(1_000) },
+      );
+      expect(second.status).toBe(503);
+      expect(await second.json()).toMatchObject({
+        error: { code: "web_search_replay_owner_unavailable" },
+      });
+      expect(f.inputs).toHaveLength(2);
+      expect(searchCalls(f)).toHaveLength(1);
+    } finally {
+      f.database.close();
+    }
+  });
+
+  test("a signed Astra search snapshot never moves to another same-profile account", async () => {
+    // Astra reasoning alone may migrate within a profile. The restored hosted
+    // search snapshot must still pin the original account.
+    const database = new AccountsDatabase(":memory:");
+    const model = "gpt-6.2-astra";
+    const owner = webSearchFixture(
+      [
+        reasoned("search-signature", searchCallGeneration(QUERY)),
+        reasoned("answer-signature", textGeneration(FINAL_TEXT)),
+      ],
+      { database },
+    );
+    try {
+      const user = { role: "user", content: "What is new?" };
+      const first = await json(await owner.post("/v1/responses", body([user], { model })));
+      expect(first.output.filter((item) => item.type === "reasoning")).toHaveLength(2);
+      const elsewhere = webSearchFixture(
+        [reasoned("other-signature", textGeneration("UNEXPECTED"))],
+        {
+          database,
+          accountId: "another-fixture-account",
+        },
+      );
+      const moved = await elsewhere.post(
+        "/v1/responses",
+        body([user, ...codexReplay(first.output), { role: "user", content: "Continue." }], {
+          model,
+        }),
+      );
+      expect(moved.status).toBe(503);
+      expect(((await moved.json()) as { error: Record<string, unknown> }).error).toMatchObject({
+        code: "web_search_replay_owner_unavailable",
+      });
+      expect(elsewhere.inputs).toHaveLength(0);
+    } finally {
+      database.close();
+    }
+  });
+
   test("completed search history stays on its owner account", async () => {
     const database = new AccountsDatabase(":memory:");
     const owner = webSearchFixture([searchCallGeneration(QUERY), textGeneration(FINAL_TEXT)], {

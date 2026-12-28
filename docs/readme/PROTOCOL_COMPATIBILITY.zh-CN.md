@@ -172,6 +172,22 @@ CodeWhisperer/Kiro 流式管道。它保留：
 - 修复旧版 Claude Code 历史中同一 assistant 轮次含多个不同空 direct `thinking` 块的情况：省略全部歧义 replay 信封，但保留可见 assistant/tool 历史；兼容损失通过 `x-kiro-reasoning-replay-mode: conflict-omitted` 与脱敏审计事件明确暴露。
 - 当前客户端撤下 `TaskOutput` 等工具后，继续保留完整 Messages 工具历史。历史声明不授权新调用；本轮允许哪些工具及参数，只由当前 `tools` 和 schema 决定。
 
+Codex 0.179.0 创建子代理时，可能在继承的历史中补入一个工具结果。只有下列
+四项按顺序紧邻出现时，网关才会将推理项重新关联到原调用。
+
+1. 单个待完成的 `function_call`。
+2. 与原调用的 `call_id` 相同、输出为字面字符串 `aborted` 的 `function_call_output`。
+3. 单个尚未关联到输出、携带 `kr2_` token 的 `reasoning` 项。
+4. 一条 `developer` 消息。
+
+如果生成轮次标识冲突，网关会拒绝重新关联。网关保留工具结果和可见历史，
+使用原始完整的 assistant 输出验证 token，并继续按本轮工具声明校验新调用。
+
+Astra 的[已验证账号切换](CONFIGURATION.zh-CN.md#加密-reasoning-回放)仅适用于
+由 `us-east-1` 的 CodeWhisperer `GenerateAssistantResponse` 生成的 Responses
+签名 `reasoning_text`。目标账号的 profile ARN 必须与 `portable-v2` token
+认证的签发值完全一致。已恢复的托管搜索快照仍绑定原账号和原会话。
+
 Fable 5.1、Fable 5.2 与 Opus 5.5 的 Messages 启用 thinking 且实际 `display: omitted` 时，
 若上游前缀含多个
 不同的 signature-only reasoning 事件，Provider 可整组省略。Provider 在

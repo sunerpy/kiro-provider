@@ -537,6 +537,7 @@ profile 和有效区域 `us-east-1`：
 | ------------------ | ----------------- | -------------------------------- |
 | Responses          | GPT-5.6 Sol       | KiroRuntime                      |
 | Responses          | GPT-5.6 Sol       | CodeWhisperer                    |
+| Responses          | GPT-6.2 Astra     | CodeWhisperer，限相同 profile    |
 | Anthropic Messages | Claude Sonnet 5   | KiroRuntime                      |
 | Anthropic Messages | Claude Opus 5     | KiroRuntime                      |
 | Anthropic Messages | Claude Opus 5.5   | KiroRuntime                      |
@@ -557,6 +558,11 @@ bun run scripts/probe-replay-portability.ts --confirm \
   --model claude-sonnet-5.5 --effort max --reasoning-challenge
 ```
 
+2026-12-28，`gpt-6.2-astra` 在共用同一 profile 的两个账号间[连续通过三次 A→B 回放探测](../audits/evidence/astra-responses-replay-2026-12-28.json)，参数为 `--runtime-protocol codewhisperer --effort max --reasoning-challenge`。
+如果原账号在 Kiro 接受请求前耗尽额度，网关可以切到使用相同 profile 的其他
+可用账号，完整回放签名历史。仅声明 `web_search` 仍允许切换。若请求恢复了
+托管搜索快照，则仍绑定原账号和原会话。
+
 `--reasoning-challenge` 让会直接调用工具、不先推理的模型先产生签名推理块。如果
 迁移后的签名被上游拒绝，失败会以该次回放报错的形式出现；可将
 `reasoning_replay_account_failover` 设为 `"strict"`，回到 owner-bound 回放。
@@ -569,10 +575,10 @@ bun run scripts/probe-replay-portability.ts --confirm \
 未启用下述恢复开关的旧 token、Terra、Luna、其他区域及所有未列组合仍绑定
 原 owner；`strict` 禁用所有迁移。
 
-限相同 profile 的 cell（Fable 5.1 与 5.2、Sonnet 5.5、Haiku 5.5）还要求目标账号的
-profile ARN 与认证 mint envelope 完全一致。Fable 的签名还要求历史
-system／tools／messages 前缀不变；允许换账号不表示可以改写前缀、删除
-签名推理，或假定多个账号共享缓存。
+限相同 profile 的单元（Astra、Fable 5.1 与 5.2、Sonnet 5.5、Haiku 5.5）要求
+目标账号的 profile ARN 与 `portable-v2` token 认证的签发 profile ARN 完全一致。
+Fable 的签名还要求历史 system／tools／messages 前缀不变。迁移时必须保留原前缀和
+签名推理，不能假定多个账号共享缓存。
 
 新回放记录会认证指令投影版本。修复前的 Fable `kr2_` 记录证明来源为
 Messages／KiroRuntime 时，网关可保留旧 Provider 版本实际使用的历史强制前缀；
@@ -601,10 +607,10 @@ Messages／KiroRuntime 时，网关可保留旧 Provider 版本实际使用的�
 完整输出、owner、内容、key 和有效期校验：`kr1_` 使用数据库 idle TTL，预发布
 `kr2_` 使用持久化过渡截止时间。它们不认证 mint 协议/区域/profile/operation；
 启用即表示运维确认这些缺失维度与当前 owner 行和请求一致，网关无法重建原始
-mint provenance。准入仍只限上文已验证的 runtime/profile 单元，但不包括必须
-具有认证 mint provenance 的 Fable；同时须配置
-`reasoning_replay_account_failover: "verified"`。redacted reasoning、Chat 哈希回放、
-`safe` 投影与未列单元继续 owner-bound。默认值为 `strict`；全局 `strict`
+mint provenance。此开关须配合 `reasoning_replay_account_failover: "verified"`
+使用。旧 token 无法证明签发时的 profile ARN，因此此开关不适用于任何限相同
+profile 的单元。redacted reasoning、Chat 哈希回放、`safe` 投影与未列单元继续
+绑定原账号。默认值为 `strict`。全局 `strict`
 也会禁用此恢复开关。符合条件的历史在 owner 不可用时可切换到健康账号，并保留
 签名 reasoning 与完整输出。携带已验证 portable 回放的请求优先使用其绑定的原账号：
 只要原账号可选且并发低于 `account_inference_concurrency`，即使其他账号队列更短

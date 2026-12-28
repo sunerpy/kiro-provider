@@ -199,6 +199,25 @@ then uses the established CodeWhisperer/Kiro stream pipeline. It preserves:
 - recovery of legacy Claude Code turns containing multiple distinct empty direct `thinking` blocks by omitting all ambiguous replay envelopes while preserving visible assistant/tool history; the compatibility loss is explicit in `x-kiro-reasoning-replay-mode: conflict-omitted` and a sanitized audit event.
 - complete Messages tool history when the current client withdraws a tool such as `TaskOutput`. Historical declarations do not authorize new output: the current `tools` and schemas alone determine which calls the provider accepts.
 
+When Codex 0.179.0 forks a subagent, it can insert a synthetic result into
+the inherited history. The gateway reconnects the reasoning item to the
+original call only when these four items appear consecutively in this order.
+
+1. A single pending `function_call`.
+2. A `function_call_output` with the same `call_id` and the literal output string `aborted`.
+3. A single unassociated `reasoning` item carrying a `kr2_` token.
+4. A `developer` message.
+
+Conflicting generation IDs prevent reassociation. The gateway preserves the
+result and visible history, authenticates the token against the complete
+original assistant output, and checks new calls against the current tool declarations.
+
+For Astra, [verified account failover](CONFIGURATION.md#encrypted-reasoning-replay)
+requires signed Responses `reasoning_text` from CodeWhisperer
+`GenerateAssistantResponse` in `us-east-1` and the exact profile ARN
+authenticated by the `portable-v2` token. Restored hosted search snapshots
+remain bound to their original account and conversation.
+
 For Fable 5.1, Fable 5.2 and Opus 5.5 Messages with enabled thinking and effective
 `display: omitted`, an upstream prefix containing distinct signature-only
 reasoning events can be omitted in full. The provider inspects the entire prefix before `message_start`,

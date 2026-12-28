@@ -14,7 +14,11 @@ import {
   type ProtocolProjectionMode,
   textFromParts,
 } from "../../protocol/canonical.js";
-import { isLegacyReplayToken, isProviderReplayToken } from "../../reasoning/replay-token.js";
+import {
+  isLegacyReplayToken,
+  isPortableReplayToken,
+  isProviderReplayToken,
+} from "../../reasoning/replay-token.js";
 import {
   type HostedWebSearchDeclaration,
   parseResponsesWebSearchTool,
@@ -767,6 +771,33 @@ type ReplayGroup = {
   readonly firstOutputIndex: number | undefined;
 };
 
+// Codex 0.179 inserts an "aborted" result immediately after the outstanding
+// call when forking. A late reasoning item then sits between that result and
+// the child's developer messages. Recover only the single original call as a
+// fingerprint candidate. The store must still authenticate the complete output.
+function forkedCallGroup(
+  items: readonly ResponsesInputItem[],
+  index: number,
+): ReplayGroup | undefined {
+  const callIndex = index - 2;
+  const before = items[callIndex - 1];
+  const call = items[callIndex];
+  const result = items[index - 1];
+  const reasoning = items[index];
+  const next = items[index + 1];
+  if (!next || !isMessageItem(next) || next.role !== "developer") return undefined;
+  if (!call || !isFunctionCallItem(call) || (before && isTurnGroupItem(before))) return undefined;
+  if (!result || !isFunctionCallOutputItem(result)) return undefined;
+  if (result.call_id !== call.call_id || result.output !== "aborted") return undefined;
+  if (!reasoning || !isReasoningItem(reasoning)) return undefined;
+  const token = reasoning.encrypted_content;
+  if (typeof token !== "string" || !isPortableReplayToken(token)) return undefined;
+  const callKey = generationKeyOf(call);
+  const reasoningKey = generationKeyOf(reasoning);
+  if (callKey && reasoningKey && callKey !== reasoningKey) return undefined;
+  return { start: callIndex, end: callIndex, firstOutputIndex: callIndex };
+}
+
 // A reasoning item belongs to the maximal run of adjacent assistant-output items
 // (reasoning, assistant messages, function/custom tool calls) around it. Every
 // reasoning item in that run describes the same Kiro turn, so the run shares one
@@ -792,6 +823,10 @@ function replayGroupAt(items: readonly ResponsesInputItem[], reasoningIndex: num
       firstOutputIndex = index;
       break;
     }
+  }
+  if (firstOutputIndex === undefined && start === end) {
+    const fork = forkedCallGroup(items, reasoningIndex);
+    if (fork) return fork;
   }
   return { start, end, firstOutputIndex };
 }
